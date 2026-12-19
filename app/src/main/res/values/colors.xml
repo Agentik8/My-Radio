@@ -1,0 +1,6 @@
+<resources>
+    <color name="radio_background">#0C0F16</color>
+    <color name="radio_surface">#191E28</color>
+    <color name="radio_accent">#35D0B0</color>
+    <color name="radio_icon_bg">#101722</color>
+</resources>
