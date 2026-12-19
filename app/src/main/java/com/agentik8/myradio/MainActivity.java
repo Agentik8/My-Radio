@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
 
     private int dp(float v) { return (int)(v*getResources().getDisplayMetrics().density); }
     private TextView text(String s, int size) {
-        TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(Color.rgb(28,32,40)); return t;
+        TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(Color.rgb(238,242,248)); return t;
     }
     private LinearLayout vertical() {
         LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l;
@@ -73,21 +73,21 @@ public class MainActivity extends Activity {
     private LinearLayout.LayoutParams lp(int w,int h) { return new LinearLayout.LayoutParams(w<0?w:dp(w),h<0?h:dp(h)); }
 
     private void buildUi() {
-        root=vertical(); root.setPadding(dp(18),dp(18),dp(18),dp(18)); root.setBackgroundColor(Color.rgb(247,248,250));
+        root=vertical(); root.setPadding(dp(18),dp(18),dp(18),dp(18)); root.setBackgroundColor(Color.rgb(12,15,22));
         ScrollView scroll=new ScrollView(this); scroll.addView(root); setContentView(scroll);
         TextView heading=text("MY RADIO",25); heading.setTypeface(null,Typeface.BOLD); root.addView(heading);
-        TextView sub=text("Твои станции · твои ссылки",14); sub.setTextColor(Color.GRAY); root.addView(sub,lp(-1,34));
+        TextView sub=text("Твои станции · твои ссылки",14); sub.setTextColor(Color.rgb(153,164,180)); root.addView(sub,lp(-1,34));
 
-        LinearLayout playerCard=vertical(); playerCard.setPadding(dp(14),dp(14),dp(14),dp(14)); playerCard.setBackgroundColor(Color.WHITE);
+        LinearLayout playerCard=vertical(); playerCard.setPadding(dp(14),dp(14),dp(14),dp(14)); playerCard.setBackgroundColor(Color.rgb(25,30,40));
         root.addView(playerCard,lp(-1,-2));
-        artwork=new ImageView(this); artwork.setScaleType(ImageView.ScaleType.CENTER_CROP); artwork.setBackgroundColor(Color.rgb(225,229,235));
+        artwork=new ImageView(this); artwork.setScaleType(ImageView.ScaleType.CENTER_CROP); artwork.setBackgroundColor(Color.rgb(39,47,61));
         LinearLayout.LayoutParams artLp=lp(-1,190); artLp.bottomMargin=dp(12); playerCard.addView(artwork,artLp);
         nowTitle=text("Выбери радиостанцию",20); nowTitle.setTypeface(null,Typeface.BOLD); playerCard.addView(nowTitle);
-        status=text("Готово к воспроизведению",13); status.setTextColor(Color.GRAY); playerCard.addView(status,lp(-1,30));
+        status=text("Готово к воспроизведению",13); status.setTextColor(Color.rgb(153,164,180)); playerCard.addView(status,lp(-1,30));
         playButton=new Button(this); playButton.setText("Слушать"); playButton.setOnClickListener(v -> togglePlayback());
         playerCard.addView(playButton,lp(-1,48));
         seekBar=new SeekBar(this); seekBar.setEnabled(false); playerCard.addView(seekBar,lp(-1,40));
-        timeLabel=text("Прямой эфир · перемотка недоступна",12); timeLabel.setTextColor(Color.GRAY); playerCard.addView(timeLabel);
+        timeLabel=text("Прямой эфир · перемотка недоступна",12); timeLabel.setTextColor(Color.rgb(153,164,180)); playerCard.addView(timeLabel);
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar b) { userSeeking=true; }
             @Override public void onStopTrackingTouch(SeekBar b) {
@@ -109,13 +109,13 @@ public class MainActivity extends Activity {
         if(stations.isEmpty()) { TextView empty=text("Пока нет станций. Нажми «Добавить» и вставь ссылку на аудиопоток.",14); empty.setPadding(dp(8),dp(18),dp(8),dp(18)); stationList.addView(empty); return; }
         for(int i=0;i<stations.size();i++) {
             final int index=i; Station s=stations.get(i);
-            LinearLayout item=new LinearLayout(this); item.setGravity(Gravity.CENTER_VERTICAL); item.setPadding(dp(10),dp(8),dp(6),dp(8)); item.setBackgroundColor(Color.WHITE);
+            LinearLayout item=new LinearLayout(this); item.setGravity(Gravity.CENTER_VERTICAL); item.setPadding(dp(10),dp(8),dp(6),dp(8)); item.setBackgroundColor(Color.rgb(25,30,40));
             LinearLayout.LayoutParams itemLp=lp(-1,76); itemLp.bottomMargin=dp(7); stationList.addView(item,itemLp);
-            ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP); thumb.setBackgroundColor(Color.LTGRAY); item.addView(thumb,lp(58,58));
+            ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP); thumb.setBackgroundColor(Color.rgb(48,58,74)); item.addView(thumb,lp(58,58));
             if(!s.image.isEmpty()) Glide.with(this).load(s.image).centerCrop().into(thumb);
             LinearLayout info=vertical(); info.setPadding(dp(10),0,0,0); item.addView(info,new LinearLayout.LayoutParams(0,-2,1));
             TextView n=text(s.name,15); n.setTypeface(null,Typeface.BOLD); info.addView(n);
-            TextView u=text(s.url,10); u.setTextColor(Color.GRAY); u.setMaxLines(1); u.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(u);
+            TextView u=text(s.url,10); u.setTextColor(Color.rgb(153,164,180)); u.setMaxLines(1); u.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(u);
             Button more=new Button(this); more.setText("⋮"); more.setMinWidth(dp(42)); more.setOnClickListener(v -> stationMenu(index)); item.addView(more);
             item.setOnClickListener(v -> playStation(index));
         }
