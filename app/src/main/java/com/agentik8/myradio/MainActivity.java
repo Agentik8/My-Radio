@@ -33,6 +33,20 @@ public class MainActivity extends Activity {
     private static final int BUFFER_MAX_MS = 5 * 60 * 1000;
     private final ArrayList<Station> stations = new ArrayList<>();
     private ExoPlayer player;
+    private RadioPlaybackService playbackService;
+    private boolean serviceBound=false;
+    private int pendingStationIndex=-1;
+    private final ServiceConnection playbackConnection=new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            playbackService=((RadioPlaybackService.LocalBinder)binder).getService();
+            player=playbackService.getPlayer();
+            player.addListener(playerListener);
+            serviceBound=true;
+            if(pendingStationIndex>=0) { int index=pendingStationIndex; pendingStationIndex=-1; playStationNow(index); }
+            else updatePlayerUi();
+        }
+        @Override public void onServiceDisconnected(ComponentName name) { serviceBound=false; playbackService=null; player=null; }
+    };
     private LinearLayout root, stationList;
     private ImageView artwork;
     private TextView nowTitle, trackLine, status, timeLabel, stationCount;
@@ -64,12 +78,6 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15000, BUFFER_MAX_MS, 1000, 5000)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build();
-        player = new ExoPlayer.Builder(this).setLoadControl(loadControl).build();
-        player.addListener(playerListener);
         loadStations();
         buildUi();
         renderStations();
