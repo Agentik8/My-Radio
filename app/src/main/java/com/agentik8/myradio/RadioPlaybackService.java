@@ -38,6 +38,7 @@ public class RadioPlaybackService extends Service {
             .build();
         // Explicitly disable ExoPlayer audio-focus handling.
         player.setAudioAttributes(audioAttributes,false);
+        player.setWakeMode(C.WAKE_MODE_LOCAL);
     }
 
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
