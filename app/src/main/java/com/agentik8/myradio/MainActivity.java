@@ -7,6 +7,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.content.*;
+import androidx.media3.common.Metadata;
+import androidx.media3.extractor.metadata.icy.IcyInfo;
 import android.net.Uri;
 import android.widget.*;
 import androidx.media3.common.*;
@@ -33,7 +35,9 @@ public class MainActivity extends Activity {
     private ExoPlayer player;
     private LinearLayout root, stationList;
     private ImageView artwork;
-    private TextView nowTitle, status, timeLabel, stationCount;
+    private TextView nowTitle, trackLine, status, timeLabel, stationCount;
+    private LinearLayout historyList;
+    private String currentArtist="", currentTrack="";
     private TextView playButton;
     private SeekBar seekBar;
     private int currentIndex=-1;
@@ -47,6 +51,7 @@ public class MainActivity extends Activity {
         @Override public void onPlaybackStateChanged(int state) { updatePlayerUi(); }
         @Override public void onIsPlayingChanged(boolean isPlaying) { updatePlayerUi(); }
         @Override public void onTimelineChanged(Timeline timeline, int reason) { updatePlayerUi(); }
+        @Override public void onMetadata(Metadata metadata) { handleMetadata(metadata); }
         @Override public void onPlayerError(PlaybackException error) {
             status.setText("Не удалось воспроизвести поток");
             Toast.makeText(MainActivity.this, error.getMessage()==null ? "Ошибка аудиопотока" : error.getMessage(), Toast.LENGTH_LONG).show();
@@ -121,6 +126,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams artLp=lp(-1,210); artLp.bottomMargin=dp(16); playerCard.addView(artwork,artLp);
         nowTitle=text("Выбери радиостанцию",21,Color.rgb(245,247,251)); nowTitle.setTypeface(null,Typeface.BOLD);
         playerCard.addView(nowTitle);
+        trackLine=text("Исполнитель и название появятся из метаданных эфира",14,Color.rgb(190,201,216));
+        trackLine.setPadding(0,dp(7),0,dp(7));
+        trackLine.setOnLongClickListener(v -> { copyNowPlaying(); return true; });
+        playerCard.addView(trackLine);
         status=text("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ",10,Color.rgb(53,208,176)); status.setLetterSpacing(0.08f);
         LinearLayout.LayoutParams statusLp=lp(-1,28); statusLp.bottomMargin=dp(8); playerCard.addView(status,statusLp);
 
@@ -130,6 +139,13 @@ public class MainActivity extends Activity {
         playerCard.addView(seekBar,lp(-1,34));
         timeLabel=text("Буфер до 5 минут · перемотка зависит от потока",10,Color.rgb(150,162,180));
         playerCard.addView(timeLabel);
+        TextView historyTitle=text("НЕДАВНИЕ ТРЕКИ · 10",10,Color.rgb(150,162,180));
+        historyTitle.setTypeface(null,Typeface.BOLD);
+        historyTitle.setPadding(0,dp(12),0,dp(4));
+        playerCard.addView(historyTitle);
+        historyList=vertical();
+        playerCard.addView(historyList,lp(-1,-2));
+        renderTrackHistory();
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onStartTrackingTouch(SeekBar b) { userSeeking=true; }
             @Override public void onStopTrackingTouch(SeekBar b) {
@@ -188,6 +204,98 @@ public class MainActivity extends Activity {
         else if(player.isPlaying()) status.setText("СЕЙЧАС В ЭФИРЕ");
         else if(currentIndex>=0) status.setText("ПАУЗА");
         playButton.setText(player.isPlaying() ? "Ⅱ   ПАУЗА" : "▶   СЛУШАТЬ");
+    }
+
+    private void handleMetadata(Metadata metadata) {
+        for(int i=0;i<metadata.length();i++) {
+            Metadata.Entry entry=metadata.get(i);
+            if(entry instanceof IcyInfo) {
+                String title=((IcyInfo)entry).title;
+                if(title!=null && !title.trim().isEmpty()) updateNowPlaying(title.trim());
+            }
+        }
+    }
+
+    private void updateNowPlaying(String rawTitle) {
+        String artist="", track=rawTitle;
+        int split=rawTitle.indexOf(" - ");
+        int delimiterLength=3;
+        if(split<0) { split=rawTitle.indexOf(" — "); delimiterLength=3; }
+        if(split>0 && split<rawTitle.length()-delimiterLength) {
+            artist=rawTitle.substring(0,split).trim();
+            track=rawTitle.substring(split+delimiterLength).trim();
+        }
+        if(track.isEmpty()) return;
+        currentArtist=artist; currentTrack=track;
+        String display=artist.isEmpty()?track:artist+" — "+track;
+        trackLine.setText(display);
+        trackLine.setTextColor(Color.rgb(245,247,251));
+        saveTrackToHistory(display);
+        renderTrackHistory();
+    }
+
+    private void copyNowPlaying() {
+        String value=trackLine==null?"":trackLine.getText().toString();
+        if(value.isEmpty() || value.startsWith("Исполнитель и название") || value.startsWith("Ожидание метаданных")) return;
+        ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText("Сейчас играет",value));
+        Toast.makeText(this,"Скопировано: "+value,Toast.LENGTH_SHORT).show();
+    }
+
+    private String historyKey() {
+        return currentIndex>=0 && currentIndex<stations.size()?stations.get(currentIndex).url:"";
+    }
+
+    private JSONArray getHistory() {
+        try {
+            JSONObject all=new JSONObject(getSharedPreferences("radio",0).getString("track_history","{}"));
+            JSONArray a=all.optJSONArray(historyKey());
+            return a==null?new JSONArray():a;
+        } catch(Exception e) { return new JSONArray(); }
+    }
+
+    private void saveTrackToHistory(String title) {
+        String key=historyKey();
+        if(key.isEmpty()) return;
+        try {
+            SharedPreferences prefs=getSharedPreferences("radio",0);
+            JSONObject all=new JSONObject(prefs.getString("track_history","{}"));
+            JSONArray old=all.optJSONArray(key);
+            JSONArray next=new JSONArray();
+            if(old!=null && old.length()>0 && title.equals(old.optString(0))) return;
+            next.put(title);
+            if(old!=null) for(int i=0;i<old.length() && next.length()<10;i++) {
+                String item=old.optString(i);
+                if(!item.equals(title)) next.put(item);
+            }
+            all.put(key,next);
+            prefs.edit().putString("track_history",all.toString()).apply();
+        } catch(Exception ignored) {}
+    }
+
+    private void renderTrackHistory() {
+        if(historyList==null) return;
+        historyList.removeAllViews();
+        JSONArray history=getHistory();
+        for(int i=0;i<history.length();i++) {
+            final String title=history.optString(i);
+            TextView item=text((i+1)+".  "+title,12,Color.rgb(174,187,204));
+            item.setMaxLines(1);
+            item.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            item.setPadding(0,dp(4),0,dp(4));
+            item.setOnLongClickListener(v -> {
+                ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("Трек",title));
+                Toast.makeText(this,"Название трека скопировано",Toast.LENGTH_SHORT).show();
+                return true;
+            });
+            historyList.addView(item);
+        }
+        if(history.length()==0) {
+            TextView empty=text("История появится, когда станция передаст название трека.",11,Color.rgb(125,139,158));
+            empty.setPadding(0,dp(4),0,dp(4));
+            historyList.addView(empty);
+        }
     }
 
     private void renderStations() {
@@ -352,7 +460,8 @@ public class MainActivity extends Activity {
     }
 
     private void playStation(int i) {
-        currentIndex=i; Station s=stations.get(i); nowTitle.setText(s.name);
+        currentIndex=i; currentArtist=""; currentTrack=""; Station s=stations.get(i); nowTitle.setText(s.name);
+        trackLine.setText("Ожидание метаданных трека…"); trackLine.setTextColor(Color.rgb(190,201,216)); renderTrackHistory();
         status.setText("ПОДКЛЮЧЕНИЕ…");
         if(s.image.isEmpty()) artwork.setImageResource(android.R.drawable.ic_media_play);
         else Glide.with(this).load(s.image).centerCrop().placeholder(android.R.drawable.ic_media_play).into(artwork);
@@ -367,7 +476,7 @@ public class MainActivity extends Activity {
         updatePlayerUi();
     }
     private void stopPlayback() {
-        player.stop(); currentIndex=-1; nowTitle.setText("Выбери радиостанцию");
+        player.stop(); currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
         status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); artwork.setImageResource(android.R.drawable.ic_media_play);
         updatePlayerUi();
     }
