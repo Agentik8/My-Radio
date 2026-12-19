@@ -237,7 +237,7 @@ public class MainActivity extends Activity {
     private void copyNowPlaying() {
         String value=trackLine==null?"":trackLine.getText().toString();
         if(value.isEmpty() || value.startsWith("Исполнитель и название") || value.startsWith("Ожидание метаданных")) return;
-        ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+        android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
         clipboard.setPrimaryClip(ClipData.newPlainText("Сейчас играет",value));
         Toast.makeText(this,"Скопировано: "+value,Toast.LENGTH_SHORT).show();
     }
@@ -284,7 +284,7 @@ public class MainActivity extends Activity {
             item.setEllipsize(android.text.TextUtils.TruncateAt.END);
             item.setPadding(0,dp(4),0,dp(4));
             item.setOnLongClickListener(v -> {
-                ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
                 clipboard.setPrimaryClip(ClipData.newPlainText("Трек",title));
                 Toast.makeText(this,"Название трека скопировано",Toast.LENGTH_SHORT).show();
                 return true;
