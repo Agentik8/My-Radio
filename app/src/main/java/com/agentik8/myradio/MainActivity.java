@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService metadataExecutor = Executors.newSingleThreadExecutor();
     private final Timeline.Window timelineWindow = new Timeline.Window();
+    private float swipeStartX, swipeStartY;
 
     private final Player.Listener playerListener = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int state) { updatePlayerUi(); }
@@ -89,6 +90,21 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true);
         root=vertical(); root.setPadding(dp(20),dp(22),dp(20),dp(24)); root.setBackgroundColor(Color.rgb(10,13,20));
         scroll.addView(root); setContentView(scroll);
+        scroll.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                swipeStartX = event.getX();
+                swipeStartY = event.getY();
+                return false;
+            }
+            if (event.getAction() == MotionEvent.ACTION_UP) {
+                float dx = event.getX() - swipeStartX;
+                float dy = event.getY() - swipeStartY;
+                if (Math.abs(dx) > dp(72) && Math.abs(dx) > Math.abs(dy) * 1.35f) {
+                    playAdjacentStation(dx < 0 ? 1 : -1);
+                }
+            }
+            return false;
+        });
 
         LinearLayout header=new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand=text("RADIO",25,Color.rgb(241,245,250)); brand.setTypeface(null,Typeface.BOLD);
@@ -318,6 +334,21 @@ public class MainActivity extends Activity {
             }
             return result.toString();
         } catch(Exception e) { return "Радиостанция"; }
+    }
+
+    private void playAdjacentStation(int direction) {
+        if (stations.isEmpty()) {
+            Toast.makeText(this, "Сначала добавь радиостанции", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int next;
+        if (currentIndex < 0) next = direction > 0 ? 0 : stations.size() - 1;
+        else next = currentIndex + direction;
+        if (next < 0 || next >= stations.size()) {
+            Toast.makeText(this, direction > 0 ? "Это последняя станция" : "Это первая станция", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        playStation(next);
     }
 
     private void playStation(int i) {
