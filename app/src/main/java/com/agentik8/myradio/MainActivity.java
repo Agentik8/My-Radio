@@ -88,8 +88,14 @@ public class MainActivity extends Activity {
         playerCard.addView(playButton,lp(-1,48));
         seekBar=new SeekBar(this); seekBar.setEnabled(false); playerCard.addView(seekBar,lp(-1,40));
         timeLabel=text("Прямой эфир · перемотка недоступна",12); timeLabel.setTextColor(Color.GRAY); playerCard.addView(timeLabel);
-        seekBar.setOnStartTrackingTouchListener(new SeekBar.OnStartTrackingTouchListener(){public void onStartTrackingTouch(SeekBar b){userSeeking=true;}});
-        seekBar.setOnStopTrackingTouchListener(new SeekBar.OnStopTrackingTouchListener(){public void onStopTrackingTouch(SeekBar b){if(player!=null && player.getDuration()>0 && player.getDuration()!=C.TIME_UNSET) player.seekTo(b.getProgress()); userSeeking=false;}});
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onStartTrackingTouch(SeekBar b) { userSeeking=true; }
+            @Override public void onStopTrackingTouch(SeekBar b) {
+                if(player!=null && player.getDuration()>0 && player.getDuration()!=C.TIME_UNSET) player.seekTo(b.getProgress());
+                userSeeking=false;
+            }
+            @Override public void onProgressChanged(SeekBar b,int progress,boolean fromUser) {}
+        });
 
         LinearLayout row=new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0,dp(20),0,dp(8));
         TextView label=text("МОИ СТАНЦИИ",16); label.setTypeface(null,Typeface.BOLD); row.addView(label,new LinearLayout.LayoutParams(0,dp(44),1));
