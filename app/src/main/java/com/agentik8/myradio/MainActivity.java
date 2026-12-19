@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
                     else if(state==Player.STATE_BUFFERING) status.setText("Буферизация…");
                     else if(state==Player.STATE_ENDED) status.setText("Воспроизведение завершено");
                 }
-                @Override public void onPlayerError(PlaybackException error) { if(currentIndex==i) status.setText("Ошибка потока: "+error.errorCodeName); }
+                @Override public void onPlayerError(PlaybackException error) { if(currentIndex==i) status.setText("Ошибка потока: "+error.getMessage()); }
             });
             renderStations();
         } catch(Exception e) { status.setText("Не удалось открыть поток"); }
