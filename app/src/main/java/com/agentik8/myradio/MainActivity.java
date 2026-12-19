@@ -167,7 +167,9 @@ public class MainActivity extends Activity {
         });
 
         LinearLayout controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(0,dp(14),0,dp(2));
-        playButton=action("▶   СЛУШАТЬ",Color.rgb(53,208,176),Color.rgb(8,24,24));
+        playButton=action("СЛУШАТЬ",Color.rgb(28,57,59),Color.rgb(89,225,196));
+        playButton.setCompoundDrawablePadding(dp(10));
+        setPlayButtonIcon(false);
         controls.addView(playButton,new LinearLayout.LayoutParams(0,dp(50),1));
         playButton.setOnClickListener(v -> togglePlayback());
         playerCard.addView(controls);
@@ -211,7 +213,8 @@ public class MainActivity extends Activity {
         if(player.getPlaybackState()==Player.STATE_BUFFERING) status.setText("БУФЕРИЗАЦИЯ…");
         else if(player.isPlaying()) status.setText("СЕЙЧАС В ЭФИРЕ");
         else if(currentIndex>=0) status.setText("ПАУЗА");
-        playButton.setText(player.isPlaying() ? "Ⅱ   ПАУЗА" : "▶   СЛУШАТЬ");
+        playButton.setText(player.isPlaying() ? "ПАУЗА" : "СЛУШАТЬ");
+        setPlayButtonIcon(player.isPlaying());
     }
 
     private void handleMetadata(Metadata metadata) {
@@ -453,21 +456,25 @@ public class MainActivity extends Activity {
     }
 
     private void playAdjacentStation(int direction) {
-        if (stations.isEmpty()) {
-            Toast.makeText(this, "Сначала добавь радиостанции", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        int next;
-        if (currentIndex < 0) next = direction > 0 ? 0 : stations.size() - 1;
-        else next = currentIndex + direction;
-        if (next < 0 || next >= stations.size()) {
-            Toast.makeText(this, direction > 0 ? "Это последняя станция" : "Это первая станция", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (stations.isEmpty()) return;
+        int next = currentIndex < 0 ? (direction > 0 ? 0 : stations.size()-1) : currentIndex+direction;
+        if (next < 0 || next >= stations.size()) return;
         playStation(next);
     }
 
     private void playStation(int i) {
+        if(i<0 || i>=stations.size()) return;
+        if(player==null) {
+            pendingStationIndex=i;
+            Intent serviceIntent=new Intent(this,RadioPlaybackService.class);
+            if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent); else startService(serviceIntent);
+            if(!serviceBound) bindService(serviceIntent,playbackConnection,Context.BIND_AUTO_CREATE);
+            return;
+        }
+        playStationNow(i);
+    }
+
+    private void playStationNow(int i) {
         currentIndex=i; currentArtist=""; currentTrack=""; Station s=stations.get(i); nowTitle.setText(s.name);
         trackLine.setText("Ожидание метаданных трека…"); trackLine.setTextColor(Color.rgb(190,201,216)); renderTrackHistory();
         status.setText("ПОДКЛЮЧЕНИЕ…");
@@ -476,18 +483,27 @@ public class MainActivity extends Activity {
         player.setMediaItem(MediaItem.fromUri(Uri.parse(s.url))); player.prepare(); player.play();
         renderStations(); updatePlayerUi();
     }
+
     private void togglePlayback() {
         if(player==null) return;
         if(player.isPlaying()) player.pause();
         else if(currentIndex>=0) player.play();
-        else Toast.makeText(this,"Сначала добавь или выбери станцию",Toast.LENGTH_SHORT).show();
         updatePlayerUi();
     }
     private void stopPlayback() {
-        player.stop(); currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
+        if(player!=null) player.stop(); currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
         status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); artwork.setImageResource(android.R.drawable.ic_media_play);
         updatePlayerUi();
     }
+    private void setPlayButtonIcon(boolean playing) {
+        if(playButton==null) return;
+        android.graphics.drawable.Drawable icon=getDrawable(playing?R.drawable.ic_pause_pixel:R.drawable.ic_play_pixel);
+        if(icon!=null) {
+            icon.setTint(Color.rgb(53,208,176));
+            playButton.setCompoundDrawablesRelativeWithIntrinsicBounds(icon,null,null,null);
+        }
+    }
+
     private String clock(long ms) { long sec=Math.max(0,ms/1000); return String.format(Locale.getDefault(),"%02d:%02d",sec/60,sec%60); }
 
     private void loadStations() {
@@ -501,7 +517,9 @@ public class MainActivity extends Activity {
         getSharedPreferences("radio",0).edit().putString("stations",a.toString()).apply();
     }
     @Override protected void onDestroy() {
-        handler.removeCallbacks(ticker); metadataExecutor.shutdownNow(); if(player!=null){player.removeListener(playerListener);player.release();}
+        handler.removeCallbacks(ticker); metadataExecutor.shutdownNow();
+        if(player!=null) player.removeListener(playerListener);
+        if(serviceBound) { unbindService(playbackConnection); serviceBound=false; }
         super.onDestroy();
     }
 }
