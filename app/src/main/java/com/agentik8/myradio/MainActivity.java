@@ -16,6 +16,10 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import com.bumptech.glide.Glide;
 import org.json.*;
 import java.util.*;
+import java.net.*;
+import java.io.*;
+import java.util.concurrent.*;
+import android.text.*;
 
 public class MainActivity extends Activity {
     static class Station {
@@ -35,6 +39,7 @@ public class MainActivity extends Activity {
     private int currentIndex=-1;
     private boolean userSeeking=false;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService metadataExecutor = Executors.newSingleThreadExecutor();
     private final Timeline.Window timelineWindow = new Timeline.Window();
 
     private final Player.Listener playerListener = new Player.Listener() {
@@ -146,7 +151,8 @@ public class MainActivity extends Activity {
     private long currentDuration() {
         if(player==null || player.getCurrentTimeline().isEmpty()) return 0;
         player.getCurrentTimeline().getWindow(0,timelineWindow);
-        return timelineWindow.durationMs==C.TIME_UNSET ? 0 : timelineWindow.durationMs;
+        long duration = timelineWindow.getDurationMs();
+        return duration==C.TIME_UNSET ? 0 : duration;
     }
     private void updatePlayerUi() {
         if(player==null || seekBar==null) return;
@@ -204,22 +210,115 @@ public class MainActivity extends Activity {
 
     private void showStationDialog(Station old,int editIndex) {
         LinearLayout form=vertical(); form.setPadding(dp(18),dp(8),dp(18),0);
-        EditText name=field("Название станции"), url=field("Ссылка на поток (https://...)"), image=field("URL обложки (необязательно)");
-        form.addView(name,lp(-1,52)); form.addView(url,lp(-1,52)); form.addView(image,lp(-1,52));
+        EditText name=field("Название (определится автоматически)"), url=field("Ссылка на поток (https://...)"), image=field("URL обложки (необязательно)");
+        form.addView(url,lp(-1,52)); form.addView(name,lp(-1,52)); form.addView(image,lp(-1,52));
         if(old!=null){name.setText(old.name);url.setText(old.url);image.setText(old.image);}
+        final String[] lastAutoName = { old==null ? "" : old.name };
+        final Runnable[] pendingLookup = {null};
+        url.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
+                if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
+                String streamUrl=s.toString().trim();
+                if(!(streamUrl.startsWith("http://")||streamUrl.startsWith("https://"))) return;
+                pendingLookup[0]=() -> metadataExecutor.execute(() -> {
+                    String detected=detectStationName(streamUrl);
+                    if(detected==null || detected.trim().isEmpty()) detected=stationNameFromUrl(streamUrl);
+                    final String result=detected;
+                    handler.post(() -> {
+                        if(!url.getText().toString().trim().equals(streamUrl)) return;
+                        String current=name.getText().toString().trim();
+                        if(current.isEmpty() || current.equals(lastAutoName[0])) {
+                            name.setText(result);
+                            lastAutoName[0]=result;
+                        }
+                    });
+                });
+                handler.postDelayed(pendingLookup[0],700);
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
         new AlertDialog.Builder(this).setTitle(old==null?"Добавить станцию":"Изменить станцию").setView(form)
             .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{
                 String n=name.getText().toString().trim(), u=url.getText().toString().trim(), im=image.getText().toString().trim();
                 Uri parsed=Uri.parse(u);
-                if(n.isEmpty() || !(u.startsWith("http://")||u.startsWith("https://")) || parsed.getHost()==null) {
-                    Toast.makeText(this,"Укажи название и корректную HTTP(S)-ссылку",Toast.LENGTH_LONG).show(); return;
+                if(!(u.startsWith("http://")||u.startsWith("https://")) || parsed.getHost()==null) {
+                    Toast.makeText(this,"Укажи корректную HTTP(S)-ссылку на поток",Toast.LENGTH_LONG).show(); return;
                 }
+                if(n.isEmpty()) n=stationNameFromUrl(u);
                 Station s=new Station(n,u,im);
                 if(editIndex>=0) stations.set(editIndex,s); else stations.add(s);
                 saveStations(); renderStations();
             }).show();
     }
     private EditText field(String hint) { EditText e=new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setHint(hint); return e; }
+    // Reads common Icecast/Shoutcast station-name headers without consuming the audio stream.
+    private String detectStationName(String streamUrl) {
+        HttpURLConnection connection=null;
+        try {
+            URL url=new URL(streamUrl);
+            connection=(HttpURLConnection)url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(4500);
+            connection.setReadTimeout(4500);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("Icy-MetaData","1");
+            connection.setRequestProperty("User-Agent","MyRadio/1.0");
+            connection.connect();
+            String[] headers={"icy-name","x-audiocast-name","ice-name","icy-description"};
+            for(String header:headers) {
+                String value=connection.getHeaderField(header);
+                if(value!=null && !value.trim().isEmpty()) return cleanStationName(value);
+            }
+            String contentType=connection.getContentType();
+            String path=url.getPath()==null ? "" : url.getPath().toLowerCase(Locale.ROOT);
+            if((contentType!=null && (contentType.contains("mpegurl") || contentType.contains("scpls") || contentType.contains("text/plain"))) ||
+                path.endsWith(".m3u") || path.endsWith(".m3u8") || path.endsWith(".pls")) {
+                InputStream in=connection.getInputStream();
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                byte[] buffer=new byte[1024]; int total=0, read;
+                while(total<8192 && (read=in.read(buffer,0,Math.min(buffer.length,8192-total)))>0) {
+                    bytes.write(buffer,0,read); total+=read;
+                    String body=bytes.toString("UTF-8");
+                    String parsed=parsePlaylistName(body);
+                    if(parsed!=null) { in.close(); return parsed; }
+                }
+                in.close();
+            }
+        } catch(Exception ignored) {
+        } finally { if(connection!=null) connection.disconnect(); }
+        return null;
+    }
+    private String parsePlaylistName(String body) {
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?im)^#EXTINF:[^,]*,\\s*(.+?)\\s*$").matcher(body);
+        if(m.find()) return cleanStationName(m.group(1));
+        m=java.util.regex.Pattern.compile("(?im)^Title\\d+\\s*=\\s*(.+?)\\s*$").matcher(body);
+        if(m.find()) return cleanStationName(m.group(1));
+        return null;
+    }
+    private String cleanStationName(String value) {
+        if(value==null) return null;
+        String cleaned=value.replaceAll("[\\r\\n\\t]"," ").replaceAll("\\s+"," ").trim();
+        if(cleaned.length()>80) cleaned=cleaned.substring(0,80).trim();
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+    private String stationNameFromUrl(String value) {
+        try {
+            String host=Uri.parse(value).getHost();
+            if(host==null) return "Радиостанция";
+            host=host.toLowerCase(Locale.ROOT).replaceFirst("^www\\.","");
+            String[] parts=host.split("\\.");
+            String name=parts.length>1 ? parts[0] : host;
+            name=name.replace('-', ' ').replace('_',' ').trim();
+            if(name.isEmpty()) return "Радиостанция";
+            String[] words=name.split("\\s+"); StringBuilder result=new StringBuilder();
+            for(String word:words) {
+                if(result.length()>0) result.append(' ');
+                result.append(word.substring(0,1).toUpperCase(Locale.ROOT)).append(word.substring(1));
+            }
+            return result.toString();
+        } catch(Exception e) { return "Радиостанция"; }
+    }
 
     private void playStation(int i) {
         currentIndex=i; Station s=stations.get(i); nowTitle.setText(s.name);
@@ -254,7 +353,7 @@ public class MainActivity extends Activity {
         getSharedPreferences("radio",0).edit().putString("stations",a.toString()).apply();
     }
     @Override protected void onDestroy() {
-        handler.removeCallbacks(ticker); if(player!=null){player.removeListener(playerListener);player.release();}
+        handler.removeCallbacks(ticker); metadataExecutor.shutdownNow(); if(player!=null){player.removeListener(playerListener);player.release();}
         super.onDestroy();
     }
 }
