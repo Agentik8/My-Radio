@@ -322,8 +322,8 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams itemLp=lp(-1,78); itemLp.bottomMargin=dp(8); stationList.addView(item,itemLp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.setBackground(shape(Color.rgb(42,53,69),12)); thumb.setClipToOutline(true); item.addView(thumb,lp(58,58));
-            if(!s.image.isEmpty()) Glide.with(this).load(s.image).centerCrop().placeholder(android.R.drawable.ic_media_play).into(thumb);
-            else thumb.setImageResource(android.R.drawable.ic_media_play);
+            if(!s.image.isEmpty()) Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(thumb);
+            else thumb.setImageResource(R.drawable.ic_radio_station);
             LinearLayout info=vertical(); info.setGravity(Gravity.CENTER_VERTICAL); info.setPadding(dp(12),0,dp(6),0);
             item.addView(info,new LinearLayout.LayoutParams(0,-1,1));
             TextView n=text(s.name,14,Color.rgb(239,243,249)); n.setTypeface(null,Typeface.BOLD); info.addView(n);
@@ -478,8 +478,8 @@ public class MainActivity extends Activity {
         currentIndex=i; currentArtist=""; currentTrack=""; Station s=stations.get(i); nowTitle.setText(s.name);
         trackLine.setText("Ожидание метаданных трека…"); trackLine.setTextColor(Color.rgb(190,201,216)); renderTrackHistory();
         status.setText("ПОДКЛЮЧЕНИЕ…");
-        if(s.image.isEmpty()) artwork.setImageResource(android.R.drawable.ic_media_play);
-        else Glide.with(this).load(s.image).centerCrop().placeholder(android.R.drawable.ic_media_play).into(artwork);
+        if(s.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
+        else Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
         player.setMediaItem(MediaItem.fromUri(Uri.parse(s.url))); player.prepare(); player.play();
         renderStations(); updatePlayerUi();
     }
@@ -492,7 +492,7 @@ public class MainActivity extends Activity {
     }
     private void stopPlayback() {
         if(player!=null) player.stop(); currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
-        status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); artwork.setImageResource(android.R.drawable.ic_media_play);
+        status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); artwork.setImageResource(R.drawable.ic_radio_station);
         updatePlayerUi();
     }
     private void setPlayButtonIcon(boolean playing) {
