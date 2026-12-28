@@ -88,6 +88,9 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7102);
+        }
         loadStations();
         buildUi();
         restoreLastStationSelection();
@@ -522,7 +525,9 @@ public class MainActivity extends Activity {
         status.setText("ПОДКЛЮЧЕНИЕ…");
         if(s.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
         else Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(s.url))); player.prepare(); player.play();
+        MediaItem item = new MediaItem.Builder().setUri(Uri.parse(s.url))
+            .setMediaMetadata(new MediaMetadata.Builder().setTitle(s.name).build()).build();
+        player.setMediaItem(item); player.prepare(); player.play();
         renderStations(); updatePlayerUi();
     }
 
