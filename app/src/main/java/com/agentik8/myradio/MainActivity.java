@@ -31,6 +31,9 @@ public class MainActivity extends Activity {
     }
 
     private static final int BUFFER_MAX_MS = 5 * 60 * 1000;
+    private static final int MAX_STATIONS = 200;
+    private static final int MAX_URL_LENGTH = 2048;
+    private static final int MAX_STATION_NAME_LENGTH = 80;
     private final ArrayList<Station> stations = new ArrayList<>();
     private ExoPlayer player;
     private RadioPlaybackService playbackService;
@@ -577,6 +580,13 @@ public class MainActivity extends Activity {
                     .setNegativeButton("Назад",null).setPositiveButton("Сохранить HTTP",(d,w)->save.run()).show();
             } else save.run();
         });
+    }
+    private boolean isValidHttpUrl(String value) {
+        if(value==null || value.isEmpty() || value.length()>MAX_URL_LENGTH || value.indexOf(' ')>=0 || value.indexOf('\n')>=0 || value.indexOf('\r')>=0) return false;
+        try { Uri uri=Uri.parse(value); String scheme=uri.getScheme(), host=uri.getHost(); return scheme!=null && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) && host!=null && !host.trim().isEmpty() && (uri.getPort()==-1 || (uri.getPort()>0 && uri.getPort()<=65535)); } catch(Exception e) { return false; }
+    }
+    private String redactUrl(String value) {
+        try { Uri uri=Uri.parse(value); String host=uri.getHost(); if(host==null) return "адрес скрыт"; String port=uri.getPort()==-1?"":":"+uri.getPort(); return uri.getScheme()+"://"+host+port+"/…"; } catch(Exception e) { return "адрес скрыт"; }
     }
     private EditText field(String hint) { EditText e=new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setHint(hint); return e; }
     // Reads common Icecast/Shoutcast station-name headers without consuming the audio stream.
