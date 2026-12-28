@@ -471,13 +471,11 @@ public class MainActivity extends Activity {
             JSONArray old=all.optJSONArray(key);
             String legacyKey=stations.get(currentIndex).url;
             if(old==null) old=all.optJSONArray(legacyKey);
+            List<String> previous=new ArrayList<>();
+            if(old!=null) for(int i=0;i<old.length();i++) previous.add(old.optString(i));
+            List<String> entries=TrackHistoryPolicy.prependDistinct(previous,title,10);
             JSONArray next=new JSONArray();
-            if(old!=null && old.length()>0 && title.equals(old.optString(0))) return;
-            next.put(title);
-            if(old!=null) for(int i=0;i<old.length() && next.length()<10;i++) {
-                String item=old.optString(i);
-                if(!item.equals(title)) next.put(item);
-            }
+            for(String item:entries) next.put(item);
             all.remove(legacyKey);
             all.put(key,next);
             if(all.length()>100) { java.util.Iterator<String> keys=all.keys(); while(all.length()>100 && keys.hasNext()) { all.remove(keys.next()); } }
@@ -680,8 +678,7 @@ public class MainActivity extends Activity {
         });
     }
     private boolean isValidHttpUrl(String value) {
-        if(value==null || value.isEmpty() || value.length()>MAX_URL_LENGTH || value.indexOf(' ')>=0 || value.indexOf('\n')>=0 || value.indexOf('\r')>=0) return false;
-        try { Uri uri=Uri.parse(value); String scheme=uri.getScheme(), host=uri.getHost(); return scheme!=null && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https")) && host!=null && !host.trim().isEmpty() && (uri.getPort()==-1 || (uri.getPort()>0 && uri.getPort()<=65535)); } catch(Exception e) { return false; }
+        return UrlPolicy.isValidHttpUrl(value, MAX_URL_LENGTH);
     }
     private String redactUrl(String value) {
         try { Uri uri=Uri.parse(value); String host=uri.getHost(); if(host==null) return "адрес скрыт"; String port=uri.getPort()==-1?"":":"+uri.getPort(); return uri.getScheme()+"://"+host+port+"/…"; } catch(Exception e) { return "адрес скрыт"; }
