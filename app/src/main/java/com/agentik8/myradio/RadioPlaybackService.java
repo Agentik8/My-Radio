@@ -41,7 +41,13 @@ public class RadioPlaybackService extends Service {
 
     private final Player.Listener notificationListener = new Player.Listener() {
         @Override public void onIsPlayingChanged(boolean isPlaying) { updateNotification(); }
-        @Override public void onMediaItemTransition(MediaItem item, int reason) { updateNotification(); }
+        @Override public void onMediaItemTransition(MediaItem item, int reason) {
+            if (item != null && item.localConfiguration != null) {
+                getSharedPreferences("radio", 0).edit()
+                    .putString("last_station_url", item.localConfiguration.uri.toString()).apply();
+            }
+            updateNotification();
+        }
         @Override public void onPlaybackStateChanged(int state) { updateNotification(); }
     };
 
@@ -66,6 +72,7 @@ public class RadioPlaybackService extends Service {
 
         player.setAudioAttributes(audioAttributes, true);
         player.setHandleAudioBecomingNoisy(true);
+        player.setRepeatMode(Player.REPEAT_MODE_ALL);
         player.setWakeMode(C.WAKE_MODE_NETWORK);
         player.addListener(notificationListener);
 
@@ -119,8 +126,10 @@ public class RadioPlaybackService extends Service {
     }
 
     private String currentStationName() {
-        if (player == null || player.getCurrentMediaItem() == null ||
-            player.getCurrentMediaItem().localConfiguration == null) return "Выбери радиостанцию";
+        if (player == null || player.getCurrentMediaItem() == null) return "Выбери радиостанцию";
+        CharSequence title = player.getCurrentMediaItem().mediaMetadata.title;
+        if (title != null && title.length() > 0) return title.toString();
+        if (player.getCurrentMediaItem().localConfiguration == null) return "My Radio";
         String currentUrl = player.getCurrentMediaItem().localConfiguration.uri.toString();
         try {
             JSONArray stations = new JSONArray(getSharedPreferences("radio", 0).getString("stations", "[]"));
@@ -134,6 +143,13 @@ public class RadioPlaybackService extends Service {
 
     private void playAdjacentStation(int direction) {
         if (player == null) return;
+        if (player.getMediaItemCount() > 1) {
+            if (direction < 0) player.seekToPreviousMediaItem();
+            else player.seekToNextMediaItem();
+            player.play();
+            updateNotification();
+            return;
+        }
         try {
             JSONArray stations = new JSONArray(getSharedPreferences("radio", 0).getString("stations", "[]"));
             if (stations.length() == 0) return;
