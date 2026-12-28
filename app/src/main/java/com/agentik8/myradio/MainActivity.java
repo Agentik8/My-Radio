@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             if (player != null) player.removeListener(playerListener);
-            serviceBound=false; serviceBindingRequested=false; playbackService=null; player=null;
+            serviceBound=false; playbackService=null; player=null;
         }
     };
     private LinearLayout root, stationList;
