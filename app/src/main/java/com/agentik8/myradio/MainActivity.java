@@ -734,7 +734,7 @@ public class MainActivity extends Activity {
                 .setMediaMetadata(new MediaMetadata.Builder().setTitle(station.name).build())
                 .build());
         }
-        player.setRepeatMode(Player.REPEAT_MODE_ALL);
+        player.setRepeatMode(Player.REPEAT_MODE_OFF);
         player.setMediaItems(playlist, i, C.TIME_UNSET);
         player.prepare();
         player.play();
