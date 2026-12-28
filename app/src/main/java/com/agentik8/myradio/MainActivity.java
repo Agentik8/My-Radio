@@ -452,7 +452,7 @@ public class MainActivity extends Activity {
     private JSONArray getHistory() {
         try {
             String raw=getSharedPreferences("radio",0).getString("track_history","{}");
-            if(raw.length()>262144) raw="{}";
+            if(raw.length()>1048576) raw="{}";
             JSONObject all=new JSONObject(raw);
             JSONArray a=all.optJSONArray(historyKey());
             if(a==null && currentIndex>=0 && currentIndex<stations.size()) a=all.optJSONArray(stations.get(currentIndex).url);
@@ -872,7 +872,7 @@ public class MainActivity extends Activity {
         } catch(Exception ignored) {}
     }
     private void saveStations() { JSONArray a=new JSONArray(); try { for(int i=0;i<stations.size() && i<MAX_STATIONS;i++) { Station s=stations.get(i); if(isValidHttpUrl(s.url)) a.put(s.json()); } } catch(Exception ignored) {} getSharedPreferences("radio",0).edit().putString("stations",a.toString()).apply(); }
-    private void removeStationHistory(String url) { try { String raw=getSharedPreferences("radio",0).getString("track_history","{}"); if(raw.length()>262144) raw="{}"; JSONObject all=new JSONObject(raw); byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)); StringBuilder key=new StringBuilder("sha256:"); for(byte b:digest) key.append(String.format(Locale.ROOT,"%02x",b&0xff)); all.remove(key.toString()); all.remove(url); getSharedPreferences("radio",0).edit().putString("track_history",all.toString()).apply(); } catch(Exception ignored) {} }
+    private void removeStationHistory(String url) { try { String raw=getSharedPreferences("radio",0).getString("track_history","{}"); if(raw.length()>1048576) raw="{}"; JSONObject all=new JSONObject(raw); byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)); StringBuilder key=new StringBuilder("sha256:"); for(byte b:digest) key.append(String.format(Locale.ROOT,"%02x",b&0xff)); all.remove(key.toString()); all.remove(url); getSharedPreferences("radio",0).edit().putString("track_history",all.toString()).apply(); } catch(Exception ignored) {} }
 
     @Override protected void onDestroy() {
         activityDestroyed=true;
