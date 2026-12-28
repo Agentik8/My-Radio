@@ -474,7 +474,7 @@ public class MainActivity extends Activity {
             }
             all.remove(legacyKey);
             all.put(key,next);
-            if(all.length()>100) { java.util.Iterator<String> keys=all.keys(); while(all.length()>100 && keys.hasNext()) { keys.next(); keys.remove(); } }
+            if(all.length()>100) { java.util.Iterator<String> keys=all.keys(); while(all.length()>100 && keys.hasNext()) { all.remove(keys.next()); } }
             prefs.edit().putString("track_history",all.toString()).apply();
         } catch(Exception ignored) {}
     }
