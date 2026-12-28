@@ -358,7 +358,30 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void clearStationListImages() {
+        if (stationList == null) return;
+        for (int i=0; i<stationList.getChildCount(); i++) {
+            View row=stationList.getChildAt(i);
+            if (row instanceof ViewGroup && ((ViewGroup)row).getChildCount()>0) {
+                View image=((ViewGroup)row).getChildAt(0);
+                if (image instanceof ImageView) Glide.with(this).clear((ImageView)image);
+            }
+        }
+    }
+
+    private void showArtwork(String imageUrl) {
+        if (artwork == null) return;
+        Glide.with(this).clear(artwork);
+        if (imageUrl == null || imageUrl.trim().isEmpty()) {
+            artwork.setImageResource(R.drawable.ic_radio_station);
+        } else {
+            Glide.with(this).load(imageUrl).centerCrop()
+                .placeholder(R.drawable.ic_radio_station).into(artwork);
+        }
+    }
+
     private void renderStations() {
+        clearStationListImages();
         stationList.removeAllViews(); stationCount.setText(String.valueOf(stations.size()));
         if(stations.isEmpty()) {
             TextView empty=text("Здесь пока пусто. Добавь первую радиостанцию — понадобится только название и ссылка на поток.",13,Color.rgb(150,162,180));
@@ -553,8 +576,7 @@ public class MainActivity extends Activity {
         nowTitle.setText(s.name);
         trackLine.setText("Ожидание метаданных трека…");
         trackLine.setTextColor(Color.rgb(190,201,216));
-        if(s.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
-        else Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
+        showArtwork(s.image);
         renderTrackHistory();
         renderStations();
     }
@@ -578,8 +600,7 @@ public class MainActivity extends Activity {
         Station s=stations.get(i); nowTitle.setText(s.name);
         trackLine.setText("Ожидание метаданных трека…"); trackLine.setTextColor(Color.rgb(190,201,216)); renderTrackHistory();
         status.setText("ПОДКЛЮЧЕНИЕ…");
-        if(s.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
-        else Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
+        showArtwork(s.image);
 
         // Publish the complete station list to MediaSession. Android's system media
         // controls only expose previous/next when the session has adjacent media items.
@@ -610,8 +631,7 @@ public class MainActivity extends Activity {
                     trackLine.setTextColor(Color.rgb(190,201,216));
                     renderTrackHistory();
                     Station station = stations.get(i);
-                    if (station.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
-                    else Glide.with(this).load(station.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
+                    showArtwork(station.image);
                     renderStations();
                 }
                 return;
@@ -629,7 +649,7 @@ public class MainActivity extends Activity {
         if(player!=null) player.stop();
         getSharedPreferences("radio",0).edit().remove("last_station_url").apply();
         currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
-        status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); artwork.setImageResource(R.drawable.ic_radio_station);
+        status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); showArtwork(null);
         updatePlayerUi();
     }
     private void setPlayButtonIcon(boolean playing) {
