@@ -43,7 +43,17 @@ public class MainActivity extends Activity {
             player.addListener(playerListener);
             serviceBound=true;
             if(pendingStationIndex>=0) { int index=pendingStationIndex; pendingStationIndex=-1; playStationNow(index); }
-            else updatePlayerUi();
+            else {
+                // Reconnect the UI to a stream that survived an Activity restart.
+                if(player.getCurrentMediaItem()!=null && player.getCurrentMediaItem().localConfiguration!=null) {
+                    String activeUrl=player.getCurrentMediaItem().localConfiguration.uri.toString();
+                    for(int i=0;i<stations.size();i++) if(stations.get(i).url.equals(activeUrl)) {
+                        showSelectedStation(i);
+                        break;
+                    }
+                }
+                updatePlayerUi();
+            }
         }
         @Override public void onServiceDisconnected(ComponentName name) { serviceBound=false; playbackService=null; player=null; }
     };
@@ -80,7 +90,10 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         loadStations();
         buildUi();
+        restoreLastStationSelection();
         renderStations();
+        // Reconnect to an existing service without starting audio.
+        bindService(new Intent(this,RadioPlaybackService.class),playbackConnection,Context.BIND_AUTO_CREATE);
         handler.post(ticker);
     }
 
@@ -318,12 +331,12 @@ public class MainActivity extends Activity {
         for(int i=0;i<stations.size();i++) {
             final int index=i; Station s=stations.get(i);
             LinearLayout item=new LinearLayout(this); item.setGravity(Gravity.CENTER_VERTICAL); item.setPadding(dp(10),dp(9),dp(10),dp(9));
-            item.setBackground(shape(Color.rgb(23,29,40),18));
+            item.setBackground(shape(index==currentIndex?Color.rgb(28,57,59):Color.rgb(23,29,40),18));
             LinearLayout.LayoutParams itemLp=lp(-1,78); itemLp.bottomMargin=dp(8); stationList.addView(item,itemLp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.setBackground(shape(Color.rgb(42,53,69),12)); thumb.setClipToOutline(true); item.addView(thumb,lp(58,58));
-            if(!s.image.isEmpty()) Glide.with(this).load(s.image).centerCrop().placeholder(android.R.drawable.ic_media_play).into(thumb);
-            else thumb.setImageResource(android.R.drawable.ic_media_play);
+            if(!s.image.isEmpty()) Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(thumb);
+            else thumb.setImageResource(R.drawable.ic_radio_station);
             LinearLayout info=vertical(); info.setGravity(Gravity.CENTER_VERTICAL); info.setPadding(dp(12),0,dp(6),0);
             item.addView(info,new LinearLayout.LayoutParams(0,-1,1));
             TextView n=text(s.name,14,Color.rgb(239,243,249)); n.setTypeface(null,Typeface.BOLD); info.addView(n);
@@ -464,22 +477,51 @@ public class MainActivity extends Activity {
 
     private void playStation(int i) {
         if(i<0 || i>=stations.size()) return;
+        // A bound-only service is not enough for reliable background playback.
+        // Promote it to a started foreground service whenever playback is requested.
+        Intent serviceIntent=new Intent(this,RadioPlaybackService.class);
+        if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent); else startService(serviceIntent);
         if(player==null) {
             pendingStationIndex=i;
-            Intent serviceIntent=new Intent(this,RadioPlaybackService.class);
-            if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent); else startService(serviceIntent);
             if(!serviceBound) bindService(serviceIntent,playbackConnection,Context.BIND_AUTO_CREATE);
             return;
         }
         playStationNow(i);
     }
 
+    private void showSelectedStation(int i) {
+        if(i<0 || i>=stations.size()) return;
+        currentIndex=i;
+        Station s=stations.get(i);
+        nowTitle.setText(s.name);
+        trackLine.setText("Ожидание метаданных трека…");
+        trackLine.setTextColor(Color.rgb(190,201,216));
+        if(s.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
+        else Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
+        renderTrackHistory();
+        renderStations();
+    }
+
+    private void restoreLastStationSelection() {
+        String lastUrl=getSharedPreferences("radio",0).getString("last_station_url","");
+        if(lastUrl.isEmpty()) return;
+        for(int i=0;i<stations.size();i++) {
+            if(stations.get(i).url.equals(lastUrl)) {
+                showSelectedStation(i);
+                status.setText("ПОСЛЕДНЯЯ СТАНЦИЯ");
+                return;
+            }
+        }
+    }
+
     private void playStationNow(int i) {
-        currentIndex=i; currentArtist=""; currentTrack=""; Station s=stations.get(i); nowTitle.setText(s.name);
+        currentIndex=i; currentArtist=""; currentTrack="";
+        getSharedPreferences("radio",0).edit().putString("last_station_url",stations.get(i).url).apply();
+        Station s=stations.get(i); nowTitle.setText(s.name);
         trackLine.setText("Ожидание метаданных трека…"); trackLine.setTextColor(Color.rgb(190,201,216)); renderTrackHistory();
         status.setText("ПОДКЛЮЧЕНИЕ…");
-        if(s.image.isEmpty()) artwork.setImageResource(android.R.drawable.ic_media_play);
-        else Glide.with(this).load(s.image).centerCrop().placeholder(android.R.drawable.ic_media_play).into(artwork);
+        if(s.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
+        else Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
         player.setMediaItem(MediaItem.fromUri(Uri.parse(s.url))); player.prepare(); player.play();
         renderStations(); updatePlayerUi();
     }
@@ -491,8 +533,10 @@ public class MainActivity extends Activity {
         updatePlayerUi();
     }
     private void stopPlayback() {
-        if(player!=null) player.stop(); currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
-        status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); artwork.setImageResource(android.R.drawable.ic_media_play);
+        if(player!=null) player.stop();
+        getSharedPreferences("radio",0).edit().remove("last_station_url").apply();
+        currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
+        status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); artwork.setImageResource(R.drawable.ic_radio_station);
         updatePlayerUi();
     }
     private void setPlayButtonIcon(boolean playing) {
