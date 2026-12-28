@@ -72,7 +72,7 @@ public class RadioPlaybackService extends Service {
 
         player.setAudioAttributes(audioAttributes, true);
         player.setHandleAudioBecomingNoisy(true);
-        player.setRepeatMode(Player.REPEAT_MODE_ALL);
+        player.setRepeatMode(Player.REPEAT_MODE_OFF);
         player.setWakeMode(C.WAKE_MODE_NETWORK);
         player.addListener(notificationListener);
 
@@ -92,7 +92,7 @@ public class RadioPlaybackService extends Service {
         }
 
         startForeground(NOTIFICATION_ID, buildNotification());
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     @Override
@@ -165,7 +165,8 @@ public class RadioPlaybackService extends Service {
             }
             int next = current < 0
                 ? (direction > 0 ? 0 : stations.length() - 1)
-                : (current + direction + stations.length()) % stations.length();
+                : current + direction;
+            if (next < 0 || next >= stations.length()) return;
             JSONObject station = stations.getJSONObject(next);
             String url = station.optString("url");
             if (url.isEmpty()) return;
@@ -213,6 +214,19 @@ public class RadioPlaybackService extends Service {
                 .setMediaSession(mediaSession.getSessionCompatToken())
                 .setShowActionsInCompactView(0, 1, 2));
         return builder.build();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Explicitly terminate playback when the user dismisses the app task
+        // from Android's recent-apps screen.
+        if (player != null) {
+            player.pause();
+            player.stop();
+        }
+        stopForeground(true);
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
