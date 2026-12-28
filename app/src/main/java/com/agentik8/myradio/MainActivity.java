@@ -626,7 +626,7 @@ public class MainActivity extends Activity {
                 if(result.length()>0) result.append(' ');
                 result.append(word.substring(0,1).toUpperCase(Locale.ROOT)).append(word.substring(1));
             }
-            return result.toString();
+            return result.substring(0,Math.min(MAX_STATION_NAME_LENGTH,result.length()));
         } catch(Exception e) { return "Радиостанция"; }
     }
 
