@@ -5,3 +5,9 @@ plugins {
 
 group = 'com.agentik8'
 version = '2.0.0'
+
+cyclonedxBom {
+    includeConfigs = ["debugRuntimeClasspath", "releaseRuntimeClasspath"]
+    projectType = "application"
+    outputFormat = "json"
+}

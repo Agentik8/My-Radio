@@ -48,4 +48,6 @@ dependencies {
     implementation 'androidx.core:core:1.17.0'
 }
 
-dependencyLocking { lockAllConfigurations() }
+configurations.matching { it.name == 'debugRuntimeClasspath' || it.name == 'releaseRuntimeClasspath' }.all {
+    resolutionStrategy.activateDependencyLocking()
+}

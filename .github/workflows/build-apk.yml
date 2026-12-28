@@ -38,7 +38,7 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:dependencyInsight --dependency com.google.guava:guava --configuration debugRuntimeClasspath
       - name: Build debug APK
-        run: ./gradlew --no-daemon --write-locks --write-verification-metadata sha256 testDebugUnitTest assembleDebug cyclonedxBom
+        run: ./gradlew --no-daemon --write-locks :app:dependencies --configuration debugRuntimeClasspath :app:dependencies --configuration releaseRuntimeClasspath testDebugUnitTest assembleDebug cyclonedxBom
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -46,7 +46,6 @@ jobs:
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             **/gradle.lockfile
-            gradle/verification-metadata.xml
             build/reports/bom.json
           if-no-files-found: error
 
@@ -108,13 +107,8 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Download generated dependency lockfile
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: my-radio-debug
-          path: ./ci-artifacts
       - name: OSV dependency vulnerability scan
         uses: google/osv-scanner-action/osv-scanner-action@2b64df4bbbe4e55a3a6cab3362485fbfaec5a2f8
         with:
           scan-args: |-
-            --lockfile=ci-artifacts/app/gradle.lockfile
+            --lockfile=app/gradle.lockfile

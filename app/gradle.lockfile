@@ -1,0 +1,43 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+androidx.annotation:annotation-experimental:1.4.1=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.annotation:annotation-jvm:1.8.1=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.annotation:annotation:1.8.1=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.arch.core:core-common:2.2.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.arch.core:core-runtime:2.2.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.collection:collection-jvm:1.4.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.collection:collection:1.4.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.concurrent:concurrent-futures:1.2.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.core:core-viewtree:1.0.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.core:core:1.17.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.exifinterface:exifinterface:1.3.6=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.interpolator:interpolator:1.0.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.lifecycle:lifecycle-common-jvm:2.8.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.lifecycle:lifecycle-common:2.8.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.lifecycle:lifecycle-runtime-android:2.8.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.lifecycle:lifecycle-runtime:2.8.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.lifecycle:lifecycle-service:2.8.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-common:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-container:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-database:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-datasource:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-decoder:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-exoplayer:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-extractor:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media3:media3-session:1.11.2=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.media:media:1.7.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.profileinstaller:profileinstaller:1.3.1=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.startup:startup-runtime:1.1.1=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.tracing:tracing:1.2.0=debugRuntimeClasspath,releaseRuntimeClasspath
+androidx.versionedparcelable:versionedparcelable:1.1.1=debugRuntimeClasspath,releaseRuntimeClasspath
+com.google.guava:failureaccess:1.0.3=debugRuntimeClasspath,releaseRuntimeClasspath
+com.google.guava:guava:33.8.0-android=debugRuntimeClasspath,releaseRuntimeClasspath
+com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib:2.2.10=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.8.1=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.8.1=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jetbrains:annotations:23.0.0=debugRuntimeClasspath,releaseRuntimeClasspath
+org.jspecify:jspecify:1.0.1=debugRuntimeClasspath,releaseRuntimeClasspath
