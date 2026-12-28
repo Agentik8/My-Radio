@@ -41,6 +41,7 @@ public class RadioPlaybackService extends Service {
 
     private final Player.Listener notificationListener = new Player.Listener() {
         @Override public void onIsPlayingChanged(boolean isPlaying) { updateNotification(); }
+        @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) { updateNotification(); }
         @Override public void onMediaItemTransition(MediaItem item, int reason) {
             if (item != null && item.localConfiguration != null) {
                 getSharedPreferences("radio", 0).edit()
@@ -70,7 +71,7 @@ public class RadioPlaybackService extends Service {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build();
 
-        player.setAudioAttributes(audioAttributes, true);
+        player.setAudioAttributes(audioAttributes, false);
         player.setHandleAudioBecomingNoisy(true);
         player.setRepeatMode(Player.REPEAT_MODE_ALL);
         player.setWakeMode(C.WAKE_MODE_NETWORK);
@@ -83,7 +84,7 @@ public class RadioPlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_TOGGLE.equals(action)) {
-            if (player.isPlaying()) player.pause();
+            if (player.getPlayWhenReady()) player.pause();
             else if (player.getCurrentMediaItem() != null) player.play();
         } else if (ACTION_PREVIOUS.equals(action)) {
             playAdjacentStation(-1);
@@ -102,6 +103,18 @@ public class RadioPlaybackService extends Service {
 
     public ExoPlayer getPlayer() {
         return player;
+    }
+
+    public void stopPlaybackAndClear() {
+        if(player!=null) {
+            player.pause();
+            player.stop();
+            player.clearMediaItems();
+        }
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        if(manager!=null) manager.cancel(NOTIFICATION_ID);
+        stopForeground(true);
+        stopSelf();
     }
 
     private void createNotificationChannel() {
@@ -190,14 +203,14 @@ public class RadioPlaybackService extends Service {
     }
 
     private Notification buildNotification() {
-        boolean playing = player != null && player.isPlaying();
+        boolean playing = player != null && player.getPlayWhenReady();
         String station = currentStationName();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(station)
             .setContentText(playing ? "Сейчас в эфире" : "Воспроизведение приостановлено")
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(playing)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -209,8 +222,7 @@ public class RadioPlaybackService extends Service {
             .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
                 playing ? "Пауза" : "Продолжить", actionIntent(ACTION_TOGGLE, 2))
             .addAction(android.R.drawable.ic_media_next, "Следующая", actionIntent(ACTION_NEXT, 3))
-            .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
-                .setMediaSession(mediaSession.getSessionCompatToken())
+            .setStyle(new androidx.media3.session.MediaStyleNotificationHelper.MediaStyle(mediaSession)
                 .setShowActionsInCompactView(0, 1, 2));
         return builder.build();
     }

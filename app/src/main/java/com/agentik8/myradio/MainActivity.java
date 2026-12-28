@@ -3,6 +3,8 @@ package com.agentik8.myradio;
 import android.app.*;
 import android.os.*;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
@@ -15,7 +17,6 @@ import androidx.media3.common.*;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.LoadControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
-import com.bumptech.glide.Glide;
 import org.json.*;
 import java.util.*;
 import java.net.*;
@@ -31,6 +32,9 @@ public class MainActivity extends Activity {
     }
 
     private static final int BUFFER_MAX_MS = 5 * 60 * 1000;
+    private static final int MAX_STATIONS = 200;
+    private static final int MAX_URL_LENGTH = 2048;
+    private static final int MAX_STATION_NAME_LENGTH = 80;
     private final ArrayList<Station> stations = new ArrayList<>();
     private ExoPlayer player;
     private RadioPlaybackService playbackService;
@@ -79,8 +83,8 @@ public class MainActivity extends Activity {
     private int currentIndex=-1;
     private boolean userSeeking=false;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ExecutorService metadataExecutor = Executors.newSingleThreadExecutor();
     private final Timeline.Window timelineWindow = new Timeline.Window();
+    private final ExecutorService artworkExecutor = Executors.newFixedThreadPool(2);
     private float swipeStartX, swipeStartY;
 
     private final Player.Listener playerListener = new Player.Listener() {
@@ -157,6 +161,7 @@ public class MainActivity extends Activity {
         diagnosticLogs.clear();
         String saved=getSharedPreferences("radio",0).getString("diagnostic_logs","");
         if(saved==null || saved.isEmpty()) return;
+        if(saved.length()>65536) saved=saved.substring(saved.length()-65536);
         for(String line:saved.split("\n")) {
             if(!line.isEmpty()) diagnosticLogs.addLast(line);
             while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
@@ -166,6 +171,8 @@ public class MainActivity extends Activity {
     private void logEvent(String message) {
         if(!loggingEnabled) return;
         String stamp=new java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date());
+        if(message==null) return;
+        if(message.length()>180) message=message.substring(0,180);
         diagnosticLogs.addLast(stamp+"  "+message);
         while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
         StringBuilder saved=new StringBuilder();
@@ -348,12 +355,16 @@ public class MainActivity extends Activity {
 
     private boolean canSeek() {
         if(player==null || player.getCurrentTimeline().isEmpty()) return false;
-        player.getCurrentTimeline().getWindow(0,timelineWindow);
+        int index=player.getCurrentMediaItemIndex();
+        if(index<0 || index>=player.getCurrentTimeline().getWindowCount()) return false;
+        player.getCurrentTimeline().getWindow(index,timelineWindow);
         return timelineWindow.isSeekable && currentDuration()>0;
     }
     private long currentDuration() {
         if(player==null || player.getCurrentTimeline().isEmpty()) return 0;
-        player.getCurrentTimeline().getWindow(0,timelineWindow);
+        int index=player.getCurrentMediaItemIndex();
+        if(index<0 || index>=player.getCurrentTimeline().getWindowCount()) return 0;
+        player.getCurrentTimeline().getWindow(index,timelineWindow);
         long duration = timelineWindow.getDurationMs();
         return duration==C.TIME_UNSET ? 0 : duration;
     }
@@ -401,6 +412,8 @@ public class MainActivity extends Activity {
     }
 
     private void updateNowPlaying(String rawTitle) {
+        if(rawTitle==null || rawTitle.trim().isEmpty()) return;
+        if(rawTitle.length()>160) rawTitle=rawTitle.substring(0,160);
         String artist="", track=rawTitle;
         int split=rawTitle.indexOf(" - ");
         int delimiterLength=3;
@@ -427,13 +440,22 @@ public class MainActivity extends Activity {
     }
 
     private String historyKey() {
-        return currentIndex>=0 && currentIndex<stations.size()?stations.get(currentIndex).url:"";
+        if(currentIndex<0 || currentIndex>=stations.size()) return "";
+        try {
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(stations.get(currentIndex).url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder key=new StringBuilder("sha256:");
+            for(byte b:digest) key.append(String.format(Locale.ROOT,"%02x",b&0xff));
+            return key.toString();
+        } catch(Exception e) { return ""; }
     }
 
     private JSONArray getHistory() {
         try {
-            JSONObject all=new JSONObject(getSharedPreferences("radio",0).getString("track_history","{}"));
+            String raw=getSharedPreferences("radio",0).getString("track_history","{}");
+            if(raw.length()>1048576) raw="{}";
+            JSONObject all=new JSONObject(raw);
             JSONArray a=all.optJSONArray(historyKey());
+            if(a==null && currentIndex>=0 && currentIndex<stations.size()) a=all.optJSONArray(stations.get(currentIndex).url);
             return a==null?new JSONArray():a;
         } catch(Exception e) { return new JSONArray(); }
     }
@@ -443,16 +465,20 @@ public class MainActivity extends Activity {
         if(key.isEmpty()) return;
         try {
             SharedPreferences prefs=getSharedPreferences("radio",0);
-            JSONObject all=new JSONObject(prefs.getString("track_history","{}"));
+            String raw=prefs.getString("track_history","{}");
+            if(raw.length()>1048576) raw="{}";
+            JSONObject all=new JSONObject(raw);
             JSONArray old=all.optJSONArray(key);
+            String legacyKey=stations.get(currentIndex).url;
+            if(old==null) old=all.optJSONArray(legacyKey);
+            List<String> previous=new ArrayList<>();
+            if(old!=null) for(int i=0;i<old.length();i++) previous.add(old.optString(i));
+            List<String> entries=TrackHistoryPolicy.prependDistinct(previous,title,10);
             JSONArray next=new JSONArray();
-            if(old!=null && old.length()>0 && title.equals(old.optString(0))) return;
-            next.put(title);
-            if(old!=null) for(int i=0;i<old.length() && next.length()<10;i++) {
-                String item=old.optString(i);
-                if(!item.equals(title)) next.put(item);
-            }
+            for(String item:entries) next.put(item);
+            all.remove(legacyKey);
             all.put(key,next);
+            if(all.length()>100) { java.util.Iterator<String> keys=all.keys(); while(all.length()>100 && keys.hasNext()) { all.remove(keys.next()); } }
             prefs.edit().putString("track_history",all.toString()).apply();
         } catch(Exception ignored) {}
     }
@@ -488,20 +514,80 @@ public class MainActivity extends Activity {
             View row=stationList.getChildAt(i);
             if (row instanceof ViewGroup && ((ViewGroup)row).getChildCount()>0) {
                 View image=((ViewGroup)row).getChildAt(0);
-                if (image instanceof ImageView) Glide.with(this).clear((ImageView)image);
+                if (image instanceof ImageView) ((ImageView)image).setTag(null);
             }
         }
     }
 
+    // Artwork is user-supplied input: cap redirects, time, response bytes and decoded dimensions.
+    private static final int MAX_ARTWORK_BYTES = 2 * 1024 * 1024;
+    private void loadArtworkInto(ImageView target, String imageUrl, int maxDimension) {
+        target.setTag(imageUrl);
+        target.setImageResource(R.drawable.ic_radio_station);
+        if(!isValidHttpUrl(imageUrl)) return;
+        artworkExecutor.execute(() -> {
+            Bitmap bitmap=null;
+            HttpURLConnection connection=null;
+            try {
+                URL current=new URL(imageUrl);
+                for(int redirects=0; redirects<=3; redirects++) {
+                    String scheme=current.getProtocol();
+                    if(!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) throw new IOException("Unsupported artwork scheme");
+                    connection=(HttpURLConnection)current.openConnection();
+                    connection.setConnectTimeout(7000);
+                    connection.setReadTimeout(7000);
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setRequestProperty("User-Agent","MyRadio/2.0");
+                    int code=connection.getResponseCode();
+                    if(code>=300 && code<400) {
+                        String location=connection.getHeaderField("Location");
+                        connection.disconnect(); connection=null;
+                        if(location==null || redirects==3) throw new IOException("Too many artwork redirects");
+                        current=new URL(current,location);
+                        continue;
+                    }
+                    if(code<200 || code>=300) throw new IOException("Artwork HTTP "+code);
+                    int declared=connection.getContentLength();
+                    if(declared>MAX_ARTWORK_BYTES) throw new IOException("Artwork too large");
+                    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                    try(InputStream in=connection.getInputStream()) {
+                        byte[] buffer=new byte[8192]; int count,total=0;
+                        while((count=in.read(buffer))!=-1) {
+                            total+=count;
+                            if(total>MAX_ARTWORK_BYTES) throw new IOException("Artwork exceeds size limit");
+                            bytes.write(buffer,0,count);
+                        }
+                    }
+                    byte[] data=bytes.toByteArray();
+                    BitmapFactory.Options bounds=new BitmapFactory.Options(); bounds.inJustDecodeBounds=true;
+                    BitmapFactory.decodeByteArray(data,0,data.length,bounds);
+                    if(bounds.outWidth<=0 || bounds.outHeight<=0) throw new IOException("Invalid artwork image");
+                    BitmapFactory.Options opts=new BitmapFactory.Options();
+                    int sample=1;
+                    while(bounds.outWidth/sample>maxDimension*2 || bounds.outHeight/sample>maxDimension*2) sample*=2;
+                    opts.inSampleSize=sample;
+                    bitmap=BitmapFactory.decodeByteArray(data,0,data.length,opts);
+                    break;
+                }
+            } catch(Exception ignored) {
+                if(connection!=null) connection.disconnect();
+            } finally { if(connection!=null) connection.disconnect(); }
+            final Bitmap result=bitmap;
+            runOnUiThread(() -> {
+                if(target.getTag()!=null && target.getTag().equals(imageUrl)) {
+                    if(result!=null) target.setImageBitmap(result);
+                    else target.setImageResource(R.drawable.ic_radio_station);
+                } else if(result!=null) result.recycle();
+            });
+        });
+    }
+
     private void showArtwork(String imageUrl) {
         if (artwork == null) return;
-        Glide.with(this).clear(artwork);
-        if (imageUrl == null || imageUrl.trim().isEmpty()) {
+        if(imageUrl==null || imageUrl.trim().isEmpty()) {
+            artwork.setTag(null);
             artwork.setImageResource(R.drawable.ic_radio_station);
-        } else {
-            Glide.with(this).load(imageUrl).centerCrop()
-                .placeholder(R.drawable.ic_radio_station).into(artwork);
-        }
+        } else loadArtworkInto(artwork,imageUrl.trim(),512);
     }
 
     private void renderStations() {
@@ -518,12 +604,12 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams itemLp=lp(-1,78); itemLp.bottomMargin=dp(8); stationList.addView(item,itemLp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.setBackground(shape(Color.rgb(42,53,69),12)); thumb.setClipToOutline(true); item.addView(thumb,lp(58,58));
-            if(!s.image.isEmpty()) Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(thumb);
+            if(!s.image.isEmpty() && isValidHttpUrl(s.image)) loadArtworkInto(thumb,s.image,160);
             else thumb.setImageResource(R.drawable.ic_radio_station);
             LinearLayout info=vertical(); info.setGravity(Gravity.CENTER_VERTICAL); info.setPadding(dp(12),0,dp(6),0);
             item.addView(info,new LinearLayout.LayoutParams(0,-1,1));
             TextView n=text(s.name,14,Color.rgb(239,243,249)); n.setTypeface(null,Typeface.BOLD); info.addView(n);
-            TextView u=text(s.url,10,Color.rgb(135,148,167)); u.setMaxLines(1); u.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(u);
+            TextView u=text(redactUrl(s.url),10,Color.rgb(135,148,167)); u.setMaxLines(1); u.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(u);
             TextView more=text("⋮",23,Color.rgb(171,184,201)); more.setGravity(Gravity.CENTER); item.addView(more,lp(32,54));
             more.setOnClickListener(v -> stationMenu(index));
             item.setOnClickListener(v -> playStation(index));
@@ -534,125 +620,70 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setItems(new String[]{"Воспроизвести","Изменить","Удалить"},(d,w)->{
             if(w==0) playStation(i); else if(w==1) showStationDialog(stations.get(i),i);
             else new AlertDialog.Builder(this).setMessage("Удалить станцию?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(x,y)->{
-                if(currentIndex==i) stopPlayback(); stations.remove(i); saveStations(); renderStations();
+                String removedUrl=stations.get(i).url;
+                boolean removedCurrent=currentIndex==i;
+                removeStationHistory(removedUrl); stations.remove(i); saveStations();
+                if(removedCurrent) stopPlayback();
+                else {
+                    if(currentIndex>i) currentIndex--;
+                    synchronizePlayerPlaylist();
+                    renderStations();
+                }
             }).show();
         }).show();
     }
 
     private void showStationDialog(Station old,int editIndex) {
         LinearLayout form=vertical(); form.setPadding(dp(18),dp(8),dp(18),0);
-        EditText name=field("Название (определится автоматически)"), url=field("Ссылка на поток (https://...)"), image=field("URL обложки (необязательно)");
+        EditText name=field("Название (определится автоматически)");
+        EditText url=field("Ссылка на поток (https://...)");
+        EditText image=field("URL обложки (необязательно)");
+        url.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_URL_LENGTH)});
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_STATION_NAME_LENGTH)});
+        image.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_URL_LENGTH)});
         form.addView(url,lp(-1,52)); form.addView(name,lp(-1,52)); form.addView(image,lp(-1,52));
         if(old!=null){name.setText(old.name);url.setText(old.url);image.setText(old.image);}
-        final String[] lastAutoName = { old==null ? "" : old.name };
-        final Runnable[] pendingLookup = {null};
-        final Future<?>[] lookupFuture = {null};
-        AlertDialog dialog=new AlertDialog.Builder(this)
-            .setTitle(old==null?"Добавить станцию":"Изменить станцию")
-            .setView(form)
-            .setNegativeButton("Отмена",null)
-            .setPositiveButton("Сохранить",(d,w)->{
-                String n=name.getText().toString().trim(), u=url.getText().toString().trim(), im=image.getText().toString().trim();
-                Uri parsed=Uri.parse(u);
-                if(!(u.startsWith("http://")||u.startsWith("https://")) || parsed.getHost()==null) {
-                    Toast.makeText(this,"Укажи корректную HTTP(S)-ссылку на поток",Toast.LENGTH_LONG).show(); return;
-                }
-                if(n.isEmpty()) n=stationNameFromUrl(u);
-                Station s=new Station(n,u,im);
-                if(editIndex>=0 && editIndex<stations.size()) stations.set(editIndex,s);
-                else if(editIndex<0) stations.add(s);
-                saveStations(); renderStations();
-            }).create();
-
-        TextWatcher watcher=new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
-                if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
-                if(lookupFuture[0]!=null) lookupFuture[0].cancel(true);
-                String streamUrl=s.toString().trim();
-                if(!(streamUrl.startsWith("http://")||streamUrl.startsWith("https://"))) return;
-                pendingLookup[0]=() -> {
-                    if(activityDestroyed || !dialog.isShowing()) return;
-                    lookupFuture[0]=metadataExecutor.submit(() -> {
-                        String detected=detectStationName(streamUrl);
-                        if(detected==null || detected.trim().isEmpty()) detected=stationNameFromUrl(streamUrl);
-                        final String result=detected;
-                        if(Thread.currentThread().isInterrupted()) return;
-                        handler.post(() -> {
-                            if(activityDestroyed || isFinishing() || !dialog.isShowing() ||
-                                !url.getText().toString().trim().equals(streamUrl)) return;
-                            String current=name.getText().toString().trim();
-                            if(current.isEmpty() || current.equals(lastAutoName[0])) {
-                                name.setText(result);
-                                lastAutoName[0]=result;
-                            }
-                        });
-                    });
-                };
-                handler.postDelayed(pendingLookup[0],700);
-            }
-            @Override public void afterTextChanged(Editable s) {}
-        };
-        url.addTextChangedListener(watcher);
-        dialog.setOnDismissListener(d -> {
-            url.removeTextChangedListener(watcher);
-            if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
-            if(lookupFuture[0]!=null) lookupFuture[0].cancel(true);
-            pendingLookup[0]=null;
-            lookupFuture[0]=null;
-        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(old==null?"Добавить станцию":"Изменить станцию")
+            .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String n=name.getText().toString().trim();
+            String u=url.getText().toString().trim();
+            String im=image.getText().toString().trim();
+            if(!isValidHttpUrl(u)){url.setError("Нужна корректная ссылка HTTP или HTTPS");return;}
+            if(!im.isEmpty() && !isValidHttpUrl(im)){image.setError("Укажи корректный HTTP(S) URL изображения");return;}
+            if(n.isEmpty()) n=stationNameFromUrl(u);
+            if(n.length()>MAX_STATION_NAME_LENGTH){name.setError("Максимум 80 символов");return;}
+            if(editIndex<0 && stations.size()>=MAX_STATIONS){Toast.makeText(this,"Достигнут лимит: 200 станций",Toast.LENGTH_LONG).show();return;}
+            final String stationName=n, streamUrl=u, artworkUrl=im;
+            Runnable save=() -> {
+                Station station=new Station(stationName,streamUrl,artworkUrl);
+                if(editIndex>=0 && editIndex<stations.size()) stations.set(editIndex,station);
+                else if(editIndex<0) stations.add(station);
+                saveStations();
+                if(editIndex>=0 && editIndex==currentIndex && player!=null) playStationNow(editIndex);
+                else { synchronizePlayerPlaylist(); renderStations(); }
+                dialog.dismiss();
+            };
+            boolean insecureStream=u.regionMatches(true,0,"http://",0,7);
+            boolean insecureArtwork=im.regionMatches(true,0,"http://",0,7);
+            if(insecureStream || insecureArtwork) {
+                String warning="HTTP не шифрует передачу данных. HTTPS предпочтительнее.";
+                if(insecureStream) warning+=" Поток будет передаваться без шифрования.";
+                if(insecureArtwork) warning+=" Обложка также будет загружаться по HTTP.";
+                new AlertDialog.Builder(this).setTitle("Незащищённое HTTP-соединение")
+                    .setMessage(warning+" Сохранить адреса?")
+                    .setNegativeButton("Назад",null).setPositiveButton("Сохранить HTTP",(d,w)->save.run()).show();
+            } else save.run();
+        });
+    }
+    private boolean isValidHttpUrl(String value) {
+        return UrlPolicy.isValidHttpUrl(value, MAX_URL_LENGTH);
+    }
+    private String redactUrl(String value) {
+        try { Uri uri=Uri.parse(value); String host=uri.getHost(); if(host==null) return "адрес скрыт"; String port=uri.getPort()==-1?"":":"+uri.getPort(); return uri.getScheme()+"://"+host+port+"/…"; } catch(Exception e) { return "адрес скрыт"; }
     }
     private EditText field(String hint) { EditText e=new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setHint(hint); return e; }
-    // Reads common Icecast/Shoutcast station-name headers without consuming the audio stream.
-    private String detectStationName(String streamUrl) {
-        HttpURLConnection connection=null;
-        try {
-            URL url=new URL(streamUrl);
-            connection=(HttpURLConnection)url.openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(4500);
-            connection.setReadTimeout(4500);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("Icy-MetaData","1");
-            connection.setRequestProperty("User-Agent","MyRadio/1.0");
-            connection.connect();
-            String[] headers={"icy-name","x-audiocast-name","ice-name","icy-description"};
-            for(String header:headers) {
-                String value=connection.getHeaderField(header);
-                if(value!=null && !value.trim().isEmpty()) return cleanStationName(value);
-            }
-            String contentType=connection.getContentType();
-            String path=url.getPath()==null ? "" : url.getPath().toLowerCase(Locale.ROOT);
-            if((contentType!=null && (contentType.contains("mpegurl") || contentType.contains("scpls") || contentType.contains("text/plain"))) ||
-                path.endsWith(".m3u") || path.endsWith(".m3u8") || path.endsWith(".pls")) {
-                try (InputStream in=connection.getInputStream();
-                     ByteArrayOutputStream bytes=new ByteArrayOutputStream()) {
-                    byte[] buffer=new byte[1024]; int total=0, read;
-                    while(total<8192 && (read=in.read(buffer,0,Math.min(buffer.length,8192-total)))>0) {
-                        bytes.write(buffer,0,read); total+=read;
-                        String parsed=parsePlaylistName(bytes.toString("UTF-8"));
-                        if(parsed!=null) return parsed;
-                    }
-                }
-            }
-        } catch(Exception ignored) {
-        } finally { if(connection!=null) connection.disconnect(); }
-        return null;
-    }
-    private String parsePlaylistName(String body) {
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?im)^#EXTINF:[^,]*,\\s*(.+?)\\s*$").matcher(body);
-        if(m.find()) return cleanStationName(m.group(1));
-        m=java.util.regex.Pattern.compile("(?im)^Title\\d+\\s*=\\s*(.+?)\\s*$").matcher(body);
-        if(m.find()) return cleanStationName(m.group(1));
-        return null;
-    }
-    private String cleanStationName(String value) {
-        if(value==null) return null;
-        String cleaned=value.replaceAll("[\\r\\n\\t]"," ").replaceAll("\\s+"," ").trim();
-        if(cleaned.length()>80) cleaned=cleaned.substring(0,80).trim();
-        return cleaned.isEmpty() ? null : cleaned;
-    }
     private String stationNameFromUrl(String value) {
         try {
             String host=Uri.parse(value).getHost();
@@ -667,7 +698,7 @@ public class MainActivity extends Activity {
                 if(result.length()>0) result.append(' ');
                 result.append(word.substring(0,1).toUpperCase(Locale.ROOT)).append(word.substring(1));
             }
-            return result.toString();
+            return result.substring(0,Math.min(MAX_STATION_NAME_LENGTH,result.length()));
         } catch(Exception e) { return "Радиостанция"; }
     }
 
@@ -716,6 +747,37 @@ public class MainActivity extends Activity {
         }
     }
 
+    private MediaItem mediaItemFor(Station station) {
+        return new MediaItem.Builder().setUri(Uri.parse(station.url))
+            .setMediaMetadata(new MediaMetadata.Builder().setTitle(station.name).build()).build();
+    }
+
+    // Mutate the existing queue in place. moveMediaItem preserves the active stream and its position.
+    private void synchronizePlayerPlaylist() {
+        if(player==null) return;
+        for(int i=0;i<stations.size();i++) {
+            MediaItem wanted=mediaItemFor(stations.get(i));
+            String wantedUrl=stations.get(i).url;
+            if(i<player.getMediaItemCount() && player.getMediaItemAt(i).localConfiguration!=null &&
+                wantedUrl.equals(player.getMediaItemAt(i).localConfiguration.uri.toString())) {
+                if(i!=player.getCurrentMediaItemIndex() &&
+                    !stations.get(i).name.contentEquals(String.valueOf(player.getMediaItemAt(i).mediaMetadata.title)))
+                    player.replaceMediaItem(i,wanted);
+                continue;
+            }
+            int found=-1;
+            for(int j=i+1;j<player.getMediaItemCount();j++) {
+                MediaItem candidate=player.getMediaItemAt(j);
+                if(candidate.localConfiguration!=null && wantedUrl.equals(candidate.localConfiguration.uri.toString())) { found=j; break; }
+            }
+            if(found>=0) player.moveMediaItem(found,i);
+            else if(i<player.getMediaItemCount()) player.replaceMediaItem(i,wanted);
+            else player.addMediaItem(wanted);
+        }
+        while(player.getMediaItemCount()>stations.size()) player.removeMediaItem(player.getMediaItemCount()-1);
+        player.setRepeatMode(Player.REPEAT_MODE_ALL);
+    }
+
     private void playStationNow(int i) {
         if (i < 0 || i >= stations.size()) return;
         currentIndex=i; currentArtist=""; currentTrack="";
@@ -726,14 +788,8 @@ public class MainActivity extends Activity {
         logEvent("Запрос запуска станции: "+s.name);
         showArtwork(s.image);
 
-        // Publish the complete station list to MediaSession. Android's system media
-        // controls only expose previous/next when the session has adjacent media items.
         ArrayList<MediaItem> playlist = new ArrayList<>();
-        for (Station station : stations) {
-            playlist.add(new MediaItem.Builder().setUri(Uri.parse(station.url))
-                .setMediaMetadata(new MediaMetadata.Builder().setTitle(station.name).build())
-                .build());
-        }
+        for (Station station : stations) playlist.add(mediaItemFor(station));
         player.setRepeatMode(Player.REPEAT_MODE_ALL);
         player.setMediaItems(playlist, i, C.TIME_UNSET);
         player.prepare();
@@ -789,7 +845,8 @@ public class MainActivity extends Activity {
     }
     private void stopPlayback() {
         logEvent("Воспроизведение остановлено");
-        if(player!=null) player.stop();
+        if(playbackService!=null) playbackService.stopPlaybackAndClear();
+        else if(player!=null) { player.stop(); player.clearMediaItems(); }
         getSharedPreferences("radio",0).edit().remove("last_station_url").apply();
         currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
         status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); showArtwork(null);
@@ -807,21 +864,19 @@ public class MainActivity extends Activity {
     private String clock(long ms) { long sec=Math.max(0,ms/1000); return String.format(Locale.getDefault(),"%02d:%02d",sec/60,sec%60); }
 
     private void loadStations() {
-        try {
-            JSONArray a=new JSONArray(getSharedPreferences("radio",0).getString("stations","[]"));
-            for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);stations.add(new Station(o.optString("name"),o.optString("url"),o.optString("image")));}
+        try { String raw=getSharedPreferences("radio",0).getString("stations","[]"); if(raw.length()>1048576) return; JSONArray a=new JSONArray(raw);
+            for(int i=0;i<a.length() && stations.size()<MAX_STATIONS;i++) { JSONObject o=a.getJSONObject(i); String u=o.optString("url","").trim(); if(!isValidHttpUrl(u)) continue; String n=o.optString("name","").trim(); if(n.isEmpty()) n=stationNameFromUrl(u); if(n.length()>MAX_STATION_NAME_LENGTH) n=n.substring(0,MAX_STATION_NAME_LENGTH); String im=o.optString("image","").trim(); if(!im.isEmpty() && !isValidHttpUrl(im)) im=""; stations.add(new Station(n,u,im)); }
         } catch(Exception ignored) {}
     }
-    private void saveStations() {
-        JSONArray a=new JSONArray(); try { for(Station s:stations)a.put(s.json()); } catch(Exception ignored) {}
-        getSharedPreferences("radio",0).edit().putString("stations",a.toString()).apply();
-    }
+    private void saveStations() { JSONArray a=new JSONArray(); try { for(int i=0;i<stations.size() && i<MAX_STATIONS;i++) { Station s=stations.get(i); if(isValidHttpUrl(s.url)) a.put(s.json()); } } catch(Exception ignored) {} getSharedPreferences("radio",0).edit().putString("stations",a.toString()).apply(); }
+    private void removeStationHistory(String url) { try { String raw=getSharedPreferences("radio",0).getString("track_history","{}"); if(raw.length()>1048576) raw="{}"; JSONObject all=new JSONObject(raw); byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)); StringBuilder key=new StringBuilder("sha256:"); for(byte b:digest) key.append(String.format(Locale.ROOT,"%02x",b&0xff)); all.remove(key.toString()); all.remove(url); getSharedPreferences("radio",0).edit().putString("track_history",all.toString()).apply(); } catch(Exception ignored) {} }
+
     @Override protected void onDestroy() {
         activityDestroyed=true;
         handler.removeCallbacksAndMessages(null);
-        metadataExecutor.shutdownNow();
         if(player!=null) player.removeListener(playerListener);
         unbindPlaybackService();
+        artworkExecutor.shutdownNow();
         super.onDestroy();
     }
 }
