@@ -210,8 +210,7 @@ public class RadioPlaybackService extends Service {
             .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
                 playing ? "Пауза" : "Продолжить", actionIntent(ACTION_TOGGLE, 2))
             .addAction(android.R.drawable.ic_media_next, "Следующая", actionIntent(ACTION_NEXT, 3))
-            .setStyle(new androidx.media.app.NotificationCompat.MediaStyle()
-                .setMediaSession(mediaSession.getSessionCompatToken())
+            .setStyle(new androidx.media3.session.MediaStyleNotificationHelper.MediaStyle(mediaSession)
                 .setShowActionsInCompactView(0, 1, 2));
         return builder.build();
     }
