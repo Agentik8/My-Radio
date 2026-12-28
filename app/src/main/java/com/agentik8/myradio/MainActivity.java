@@ -249,9 +249,11 @@ public class MainActivity extends Activity {
         if(seekBar==null) return;
         if(player==null) {
             seekBar.setEnabled(false);
-            playButton.setText("СЛУШАТЬ");
-            setPlayButtonIcon(false);
-            if(currentIndex>=0) status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ");
+            boolean starting=pendingStationIndex>=0;
+            playButton.setText(starting ? "ПАУЗА" : "СЛУШАТЬ");
+            setPlayButtonIcon(starting);
+            if(starting) status.setText("ПОДКЛЮЧЕНИЕ…");
+            else if(currentIndex>=0) status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ");
             return;
         }
         boolean seekable=canSeek();
@@ -269,8 +271,11 @@ public class MainActivity extends Activity {
         if(player.getPlaybackState()==Player.STATE_BUFFERING) status.setText("БУФЕРИЗАЦИЯ…");
         else if(player.isPlaying()) status.setText("СЕЙЧАС В ЭФИРЕ");
         else if(currentIndex>=0) status.setText("ПАУЗА");
-        playButton.setText(player.isPlaying() ? "ПАУЗА" : "СЛУШАТЬ");
-        setPlayButtonIcon(player.isPlaying());
+        // isPlaying() stays false during network buffering. Use playWhenReady
+        // so the control reflects the user's request immediately, not after audio arrives.
+        boolean playbackRequested=player.getPlayWhenReady();
+        playButton.setText(playbackRequested ? "ПАУЗА" : "СЛУШАТЬ");
+        setPlayButtonIcon(playbackRequested);
     }
 
     private void handleMetadata(Metadata metadata) {
@@ -655,7 +660,9 @@ public class MainActivity extends Activity {
             playStation(target);
             return;
         }
-        if(player.isPlaying()) {
+        // Toggle the requested state, not the audible state: while buffering,
+        // isPlaying() is false even though playback has already been requested.
+        if(player.getPlayWhenReady()) {
             player.pause();
         } else {
             if(player.getPlaybackState()==Player.STATE_IDLE || player.getPlaybackState()==Player.STATE_ENDED) {
