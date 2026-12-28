@@ -29,25 +29,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947
-        with:
-          gradle-version: '8.13'
       - name: Set up Android SDK
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Verify resolved Guava version
         run: |
-          gradle --no-daemon :app:dependencyInsight --dependency com.google.guava:guava --configuration debugRuntimeClasspath
-          gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:dependencyInsight --dependency com.google.guava:guava --configuration debugRuntimeClasspath
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: ./gradlew --no-daemon --write-locks --write-verification-metadata sha256 testDebugUnitTest assembleDebug cyclonedxBom
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: my-radio-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            **/gradle.lockfile
+            gradle/verification-metadata.xml
+            build/reports/bom.json
           if-no-files-found: error
 
   release:
@@ -92,10 +92,28 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleRelease
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/release/app-release.apk \
             --title "My Radio 2.0" --generate-notes --verify-tag
+
+  dependency-scan:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: OSV dependency vulnerability scan
+        uses: google/osv-scanner-action/osv-scanner-action@2b64df4bbbe4e55a3a6cab3362485fbfaec5a2f8
+        with:
+          scan-args: |-
+            --recursive
+            ./
