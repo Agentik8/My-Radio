@@ -35,6 +35,8 @@ public class MainActivity extends Activity {
     private ExoPlayer player;
     private RadioPlaybackService playbackService;
     private boolean serviceBound=false;
+    private boolean serviceBindingRequested=false;
+    private boolean activityDestroyed=false;
     private int pendingStationIndex=-1;
     private final ServiceConnection playbackConnection=new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -55,7 +57,10 @@ public class MainActivity extends Activity {
                 updatePlayerUi();
             }
         }
-        @Override public void onServiceDisconnected(ComponentName name) { serviceBound=false; playbackService=null; player=null; }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            if (player != null) player.removeListener(playerListener);
+            serviceBound=false; serviceBindingRequested=false; playbackService=null; player=null;
+        }
     };
     private LinearLayout root, stationList;
     private ImageView artwork;
@@ -97,8 +102,17 @@ public class MainActivity extends Activity {
         restoreLastStationSelection();
         renderStations();
         // Reconnect to an existing service without starting audio.
-        bindService(new Intent(this,RadioPlaybackService.class),playbackConnection,Context.BIND_AUTO_CREATE);
-        handler.post(ticker);
+        serviceBindingRequested=bindService(new Intent(this,RadioPlaybackService.class),playbackConnection,Context.BIND_AUTO_CREATE);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (!activityDestroyed) { handler.removeCallbacks(ticker); handler.post(ticker); }
+    }
+
+    @Override protected void onStop() {
+        handler.removeCallbacks(ticker);
+        super.onStop();
     }
 
     private int dp(float v) { return (int)(v*getResources().getDisplayMetrics().density); }
@@ -367,31 +381,12 @@ public class MainActivity extends Activity {
         if(old!=null){name.setText(old.name);url.setText(old.url);image.setText(old.image);}
         final String[] lastAutoName = { old==null ? "" : old.name };
         final Runnable[] pendingLookup = {null};
-        url.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
-                if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
-                String streamUrl=s.toString().trim();
-                if(!(streamUrl.startsWith("http://")||streamUrl.startsWith("https://"))) return;
-                pendingLookup[0]=() -> metadataExecutor.execute(() -> {
-                    String detected=detectStationName(streamUrl);
-                    if(detected==null || detected.trim().isEmpty()) detected=stationNameFromUrl(streamUrl);
-                    final String result=detected;
-                    handler.post(() -> {
-                        if(!url.getText().toString().trim().equals(streamUrl)) return;
-                        String current=name.getText().toString().trim();
-                        if(current.isEmpty() || current.equals(lastAutoName[0])) {
-                            name.setText(result);
-                            lastAutoName[0]=result;
-                        }
-                    });
-                });
-                handler.postDelayed(pendingLookup[0],700);
-            }
-            @Override public void afterTextChanged(Editable s) {}
-        });
-        new AlertDialog.Builder(this).setTitle(old==null?"Добавить станцию":"Изменить станцию").setView(form)
-            .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",(d,w)->{
+        final Future<?>[] lookupFuture = {null};
+        AlertDialog dialog=new AlertDialog.Builder(this)
+            .setTitle(old==null?"Добавить станцию":"Изменить станцию")
+            .setView(form)
+            .setNegativeButton("Отмена",null)
+            .setPositiveButton("Сохранить",(d,w)->{
                 String n=name.getText().toString().trim(), u=url.getText().toString().trim(), im=image.getText().toString().trim();
                 Uri parsed=Uri.parse(u);
                 if(!(u.startsWith("http://")||u.startsWith("https://")) || parsed.getHost()==null) {
@@ -399,9 +394,49 @@ public class MainActivity extends Activity {
                 }
                 if(n.isEmpty()) n=stationNameFromUrl(u);
                 Station s=new Station(n,u,im);
-                if(editIndex>=0) stations.set(editIndex,s); else stations.add(s);
+                if(editIndex>=0 && editIndex<stations.size()) stations.set(editIndex,s);
+                else if(editIndex<0) stations.add(s);
                 saveStations(); renderStations();
-            }).show();
+            }).create();
+
+        TextWatcher watcher=new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
+                if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
+                if(lookupFuture[0]!=null) lookupFuture[0].cancel(true);
+                String streamUrl=s.toString().trim();
+                if(!(streamUrl.startsWith("http://")||streamUrl.startsWith("https://"))) return;
+                pendingLookup[0]=() -> {
+                    if(activityDestroyed || !dialog.isShowing()) return;
+                    lookupFuture[0]=metadataExecutor.submit(() -> {
+                        String detected=detectStationName(streamUrl);
+                        if(detected==null || detected.trim().isEmpty()) detected=stationNameFromUrl(streamUrl);
+                        final String result=detected;
+                        if(Thread.currentThread().isInterrupted()) return;
+                        handler.post(() -> {
+                            if(activityDestroyed || isFinishing() || !dialog.isShowing() ||
+                                !url.getText().toString().trim().equals(streamUrl)) return;
+                            String current=name.getText().toString().trim();
+                            if(current.isEmpty() || current.equals(lastAutoName[0])) {
+                                name.setText(result);
+                                lastAutoName[0]=result;
+                            }
+                        });
+                    });
+                };
+                handler.postDelayed(pendingLookup[0],700);
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        };
+        url.addTextChangedListener(watcher);
+        dialog.setOnDismissListener(d -> {
+            url.removeTextChangedListener(watcher);
+            if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
+            if(lookupFuture[0]!=null) lookupFuture[0].cancel(true);
+            pendingLookup[0]=null;
+            lookupFuture[0]=null;
+        });
+        dialog.show();
     }
     private EditText field(String hint) { EditText e=new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setHint(hint); return e; }
     // Reads common Icecast/Shoutcast station-name headers without consuming the audio stream.
@@ -487,7 +522,7 @@ public class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent); else startService(serviceIntent);
         if(player==null) {
             pendingStationIndex=i;
-            if(!serviceBound) bindService(serviceIntent,playbackConnection,Context.BIND_AUTO_CREATE);
+            if(!serviceBindingRequested) serviceBindingRequested=bindService(serviceIntent,playbackConnection,Context.BIND_AUTO_CREATE);
             return;
         }
         playStationNow(i);
@@ -601,9 +636,15 @@ public class MainActivity extends Activity {
         getSharedPreferences("radio",0).edit().putString("stations",a.toString()).apply();
     }
     @Override protected void onDestroy() {
-        handler.removeCallbacks(ticker); metadataExecutor.shutdownNow();
+        activityDestroyed=true;
+        handler.removeCallbacksAndMessages(null);
+        metadataExecutor.shutdownNow();
         if(player!=null) player.removeListener(playerListener);
-        if(serviceBound) { unbindService(playbackConnection); serviceBound=false; }
+        if(serviceBindingRequested) {
+            try { unbindService(playbackConnection); } catch(IllegalArgumentException ignored) {}
+            serviceBindingRequested=false; serviceBound=false;
+        }
+        playbackService=null; player=null;
         super.onDestroy();
     }
 }
