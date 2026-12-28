@@ -74,7 +74,8 @@ public class MainActivity extends Activity {
     private final Player.Listener playerListener = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int state) { updatePlayerUi(); }
         @Override public void onIsPlayingChanged(boolean isPlaying) { updatePlayerUi(); }
-        @Override public void onTimelineChanged(Timeline timeline, int reason) { updatePlayerUi(); }
+        @Override public void onTimelineChanged(Timeline timeline, int reason) { syncCurrentStationFromPlayer(); updatePlayerUi(); }
+        @Override public void onMediaItemTransition(MediaItem item, int reason) { syncCurrentStationFromPlayer(); updatePlayerUi(); }
         @Override public void onMetadata(Metadata metadata) { handleMetadata(metadata); }
         @Override public void onPlayerError(PlaybackException error) {
             status.setText("Не удалось воспроизвести поток");
@@ -518,6 +519,7 @@ public class MainActivity extends Activity {
     }
 
     private void playStationNow(int i) {
+        if (i < 0 || i >= stations.size()) return;
         currentIndex=i; currentArtist=""; currentTrack="";
         getSharedPreferences("radio",0).edit().putString("last_station_url",stations.get(i).url).apply();
         Station s=stations.get(i); nowTitle.setText(s.name);
@@ -525,10 +527,43 @@ public class MainActivity extends Activity {
         status.setText("ПОДКЛЮЧЕНИЕ…");
         if(s.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
         else Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
-        MediaItem item = new MediaItem.Builder().setUri(Uri.parse(s.url))
-            .setMediaMetadata(new MediaMetadata.Builder().setTitle(s.name).build()).build();
-        player.setMediaItem(item); player.prepare(); player.play();
+
+        // Publish the complete station list to MediaSession. Android's system media
+        // controls only expose previous/next when the session has adjacent media items.
+        ArrayList<MediaItem> playlist = new ArrayList<>();
+        for (Station station : stations) {
+            playlist.add(new MediaItem.Builder().setUri(Uri.parse(station.url))
+                .setMediaMetadata(new MediaMetadata.Builder().setTitle(station.name).build())
+                .build());
+        }
+        player.setRepeatMode(Player.REPEAT_MODE_ALL);
+        player.setMediaItems(playlist, i, C.TIME_UNSET);
+        player.prepare();
+        player.play();
         renderStations(); updatePlayerUi();
+    }
+
+    private void syncCurrentStationFromPlayer() {
+        if (player == null || player.getCurrentMediaItem() == null ||
+            player.getCurrentMediaItem().localConfiguration == null) return;
+        String url = player.getCurrentMediaItem().localConfiguration.uri.toString();
+        for (int i = 0; i < stations.size(); i++) {
+            if (stations.get(i).url.equals(url)) {
+                if (currentIndex != i) {
+                    currentIndex = i;
+                    currentArtist = ""; currentTrack = "";
+                    nowTitle.setText(stations.get(i).name);
+                    trackLine.setText("Ожидание метаданных трека…");
+                    trackLine.setTextColor(Color.rgb(190,201,216));
+                    renderTrackHistory();
+                    Station station = stations.get(i);
+                    if (station.image.isEmpty()) artwork.setImageResource(R.drawable.ic_radio_station);
+                    else Glide.with(this).load(station.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
+                    renderStations();
+                }
+                return;
+            }
+        }
     }
 
     private void togglePlayback() {
