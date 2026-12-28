@@ -176,29 +176,29 @@ public class MainActivity extends Activity {
         TextView subtitle=text("ТВОЯ МУЗЫКА. ТВОИ СТАНЦИИ.",10,Color.rgb(132,145,164));
         subtitle.setLetterSpacing(0.12f); LinearLayout.LayoutParams subLp=lp(-1,34); subLp.bottomMargin=dp(16); root.addView(subtitle,subLp);
 
-        LinearLayout playerCard=vertical(); playerCard.setPadding(dp(14),dp(14),dp(14),dp(16));
+        LinearLayout playerCard=vertical(); playerCard.setPadding(dp(12),dp(10),dp(12),dp(12));
         playerCard.setBackground(shape(Color.rgb(25,31,43),24)); root.addView(playerCard,lp(-1,-2));
         artwork=new ImageView(this); artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
         artwork.setBackground(shape(Color.rgb(35,47,62),18)); artwork.setClipToOutline(true);
-        LinearLayout.LayoutParams artLp=lp(-1,210); artLp.bottomMargin=dp(16); playerCard.addView(artwork,artLp);
-        nowTitle=text("Выбери радиостанцию",21,Color.rgb(245,247,251)); nowTitle.setTypeface(null,Typeface.BOLD);
+        LinearLayout.LayoutParams artLp=lp(-1,112); artLp.bottomMargin=dp(10); playerCard.addView(artwork,artLp);
+        nowTitle=text("Выбери радиостанцию",18,Color.rgb(245,247,251)); nowTitle.setTypeface(null,Typeface.BOLD);
         playerCard.addView(nowTitle);
-        trackLine=text("Исполнитель и название появятся из метаданных эфира",14,Color.rgb(190,201,216));
-        trackLine.setPadding(0,dp(7),0,dp(7));
+        trackLine=text("Исполнитель и название появятся из метаданных эфира",12,Color.rgb(190,201,216));
+        trackLine.setPadding(0,dp(3),0,dp(3));
         trackLine.setOnLongClickListener(v -> { copyNowPlaying(); return true; });
         playerCard.addView(trackLine);
         status=text("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ",10,Color.rgb(53,208,176)); status.setLetterSpacing(0.08f);
-        LinearLayout.LayoutParams statusLp=lp(-1,28); statusLp.bottomMargin=dp(8); playerCard.addView(status,statusLp);
+        LinearLayout.LayoutParams statusLp=lp(-1,22); statusLp.bottomMargin=dp(4); playerCard.addView(status,statusLp);
 
         seekBar=new SeekBar(this); seekBar.setMax(1000); seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(53,208,176)));
         seekBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.rgb(53,208,176)));
         seekBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(65,76,94)));
-        playerCard.addView(seekBar,lp(-1,34));
+        playerCard.addView(seekBar,lp(-1,28));
         timeLabel=text("Буфер до 5 минут · перемотка зависит от потока",10,Color.rgb(150,162,180));
         playerCard.addView(timeLabel);
         TextView historyTitle=text("НЕДАВНИЕ ТРЕКИ · 10",10,Color.rgb(150,162,180));
         historyTitle.setTypeface(null,Typeface.BOLD);
-        historyTitle.setPadding(0,dp(12),0,dp(4));
+        historyTitle.setPadding(0,dp(7),0,dp(3));
         playerCard.addView(historyTitle);
         historyList=vertical();
         playerCard.addView(historyList,lp(-1,-2));
@@ -215,11 +215,11 @@ public class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar b,int p,boolean fromUser) {}
         });
 
-        LinearLayout controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(0,dp(14),0,dp(2));
+        LinearLayout controls=new LinearLayout(this); controls.setGravity(Gravity.CENTER); controls.setPadding(0,dp(8),0,0);
         playButton=action("СЛУШАТЬ",Color.rgb(28,57,59),Color.rgb(89,225,196));
         playButton.setCompoundDrawablePadding(dp(10));
         setPlayButtonIcon(false);
-        controls.addView(playButton,new LinearLayout.LayoutParams(0,dp(50),1));
+        controls.addView(playButton,new LinearLayout.LayoutParams(0,dp(44),1));
         playButton.setOnClickListener(v -> togglePlayback());
         playerCard.addView(controls);
 
@@ -246,7 +246,14 @@ public class MainActivity extends Activity {
         return duration==C.TIME_UNSET ? 0 : duration;
     }
     private void updatePlayerUi() {
-        if(player==null || seekBar==null) return;
+        if(seekBar==null) return;
+        if(player==null) {
+            seekBar.setEnabled(false);
+            playButton.setText("СЛУШАТЬ");
+            setPlayButtonIcon(false);
+            if(currentIndex>=0) status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ");
+            return;
+        }
         boolean seekable=canSeek();
         seekBar.setEnabled(seekable);
         if(!userSeeking && seekable) {
@@ -639,9 +646,23 @@ public class MainActivity extends Activity {
     }
 
     private void togglePlayback() {
-        if(player==null) return;
-        if(player.isPlaying()) player.pause();
-        else if(currentIndex>=0) player.play();
+        if(stations.isEmpty()) {
+            Toast.makeText(this,"Сначала добавь радиостанцию",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int target=currentIndex>=0 && currentIndex<stations.size()?currentIndex:0;
+        if(player==null || player.getCurrentMediaItem()==null) {
+            playStation(target);
+            return;
+        }
+        if(player.isPlaying()) {
+            player.pause();
+        } else {
+            if(player.getPlaybackState()==Player.STATE_IDLE || player.getPlaybackState()==Player.STATE_ENDED) {
+                player.prepare();
+            }
+            player.play();
+        }
         updatePlayerUi();
     }
     private void stopPlayback() {
