@@ -466,7 +466,7 @@ public class MainActivity extends Activity {
         try {
             SharedPreferences prefs=getSharedPreferences("radio",0);
             String raw=prefs.getString("track_history","{}");
-            if(raw.length()>1048576) return new JSONArray();
+            if(raw.length()>1048576) raw="{}";
             JSONObject all=new JSONObject(raw);
             JSONArray old=all.optJSONArray(key);
             String legacyKey=stations.get(currentIndex).url;
