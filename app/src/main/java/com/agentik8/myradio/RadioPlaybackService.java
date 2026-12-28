@@ -105,6 +105,18 @@ public class RadioPlaybackService extends Service {
         return player;
     }
 
+    public void stopPlaybackAndClear() {
+        if(player!=null) {
+            player.pause();
+            player.stop();
+            player.clearMediaItems();
+        }
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        if(manager!=null) manager.cancel(NOTIFICATION_ID);
+        stopForeground(true);
+        stopSelf();
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(

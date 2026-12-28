@@ -35,6 +35,12 @@ android {
 }
 
 dependencies {
+    constraints {
+        implementation('com.google.guava:guava:33.8.0-android') {
+            version { strictly '33.8.0-android' }
+            because 'Fixes upstream Guava deserialization and hash-flooding advisories'
+        }
+    }
     implementation 'androidx.media3:media3-exoplayer:1.11.2'
     implementation 'androidx.media3:media3-session:1.11.2'
     implementation 'androidx.core:core:1.17.0'

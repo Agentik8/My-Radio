@@ -3,6 +3,8 @@ package com.agentik8.myradio;
 import android.app.*;
 import android.os.*;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
@@ -15,7 +17,6 @@ import androidx.media3.common.*;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.LoadControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
-import com.bumptech.glide.Glide;
 import org.json.*;
 import java.util.*;
 import java.net.*;
@@ -83,6 +84,7 @@ public class MainActivity extends Activity {
     private boolean userSeeking=false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Timeline.Window timelineWindow = new Timeline.Window();
+    private final ExecutorService artworkExecutor = Executors.newFixedThreadPool(2);
     private float swipeStartX, swipeStartY;
 
     private final Player.Listener playerListener = new Player.Listener() {
@@ -353,12 +355,16 @@ public class MainActivity extends Activity {
 
     private boolean canSeek() {
         if(player==null || player.getCurrentTimeline().isEmpty()) return false;
-        player.getCurrentTimeline().getWindow(0,timelineWindow);
+        int index=player.getCurrentMediaItemIndex();
+        if(index<0 || index>=player.getCurrentTimeline().getWindowCount()) return false;
+        player.getCurrentTimeline().getWindow(index,timelineWindow);
         return timelineWindow.isSeekable && currentDuration()>0;
     }
     private long currentDuration() {
         if(player==null || player.getCurrentTimeline().isEmpty()) return 0;
-        player.getCurrentTimeline().getWindow(0,timelineWindow);
+        int index=player.getCurrentMediaItemIndex();
+        if(index<0 || index>=player.getCurrentTimeline().getWindowCount()) return 0;
+        player.getCurrentTimeline().getWindow(index,timelineWindow);
         long duration = timelineWindow.getDurationMs();
         return duration==C.TIME_UNSET ? 0 : duration;
     }
@@ -460,7 +466,7 @@ public class MainActivity extends Activity {
         try {
             SharedPreferences prefs=getSharedPreferences("radio",0);
             String raw=prefs.getString("track_history","{}");
-            if(raw.length()>262144) raw=raw.substring(raw.length()-262144);
+            if(raw.length()>1048576) return new JSONArray();
             JSONObject all=new JSONObject(raw);
             JSONArray old=all.optJSONArray(key);
             String legacyKey=stations.get(currentIndex).url;
@@ -510,20 +516,80 @@ public class MainActivity extends Activity {
             View row=stationList.getChildAt(i);
             if (row instanceof ViewGroup && ((ViewGroup)row).getChildCount()>0) {
                 View image=((ViewGroup)row).getChildAt(0);
-                if (image instanceof ImageView) Glide.with(this).clear((ImageView)image);
+                if (image instanceof ImageView) ((ImageView)image).setTag(null);
             }
         }
     }
 
+    // Artwork is user-supplied input: cap redirects, time, response bytes and decoded dimensions.
+    private static final int MAX_ARTWORK_BYTES = 2 * 1024 * 1024;
+    private void loadArtworkInto(ImageView target, String imageUrl, int maxDimension) {
+        target.setTag(imageUrl);
+        target.setImageResource(R.drawable.ic_radio_station);
+        if(!isValidHttpUrl(imageUrl)) return;
+        artworkExecutor.execute(() -> {
+            Bitmap bitmap=null;
+            HttpURLConnection connection=null;
+            try {
+                URL current=new URL(imageUrl);
+                for(int redirects=0; redirects<=3; redirects++) {
+                    String scheme=current.getProtocol();
+                    if(!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) throw new IOException("Unsupported artwork scheme");
+                    connection=(HttpURLConnection)current.openConnection();
+                    connection.setConnectTimeout(7000);
+                    connection.setReadTimeout(7000);
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setRequestProperty("User-Agent","MyRadio/2.0");
+                    int code=connection.getResponseCode();
+                    if(code>=300 && code<400) {
+                        String location=connection.getHeaderField("Location");
+                        connection.disconnect(); connection=null;
+                        if(location==null || redirects==3) throw new IOException("Too many artwork redirects");
+                        current=new URL(current,location);
+                        continue;
+                    }
+                    if(code<200 || code>=300) throw new IOException("Artwork HTTP "+code);
+                    int declared=connection.getContentLength();
+                    if(declared>MAX_ARTWORK_BYTES) throw new IOException("Artwork too large");
+                    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                    try(InputStream in=connection.getInputStream()) {
+                        byte[] buffer=new byte[8192]; int count,total=0;
+                        while((count=in.read(buffer))!=-1) {
+                            total+=count;
+                            if(total>MAX_ARTWORK_BYTES) throw new IOException("Artwork exceeds size limit");
+                            bytes.write(buffer,0,count);
+                        }
+                    }
+                    byte[] data=bytes.toByteArray();
+                    BitmapFactory.Options bounds=new BitmapFactory.Options(); bounds.inJustDecodeBounds=true;
+                    BitmapFactory.decodeByteArray(data,0,data.length,bounds);
+                    if(bounds.outWidth<=0 || bounds.outHeight<=0) throw new IOException("Invalid artwork image");
+                    BitmapFactory.Options opts=new BitmapFactory.Options();
+                    int sample=1;
+                    while(bounds.outWidth/sample>maxDimension*2 || bounds.outHeight/sample>maxDimension*2) sample*=2;
+                    opts.inSampleSize=sample;
+                    bitmap=BitmapFactory.decodeByteArray(data,0,data.length,opts);
+                    break;
+                }
+            } catch(Exception ignored) {
+                if(connection!=null) connection.disconnect();
+            } finally { if(connection!=null) connection.disconnect(); }
+            final Bitmap result=bitmap;
+            runOnUiThread(() -> {
+                if(target.getTag()!=null && target.getTag().equals(imageUrl)) {
+                    if(result!=null) target.setImageBitmap(result);
+                    else target.setImageResource(R.drawable.ic_radio_station);
+                } else if(result!=null) result.recycle();
+            });
+        });
+    }
+
     private void showArtwork(String imageUrl) {
         if (artwork == null) return;
-        Glide.with(this).clear(artwork);
-        if (imageUrl == null || imageUrl.trim().isEmpty()) {
+        if(imageUrl==null || imageUrl.trim().isEmpty()) {
+            artwork.setTag(null);
             artwork.setImageResource(R.drawable.ic_radio_station);
-        } else {
-            if(!isValidHttpUrl(imageUrl.trim())) { artwork.setImageResource(R.drawable.ic_radio_station); return; }
-            Glide.with(this).load(imageUrl.trim()).override(dp(512),dp(512)).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
-        }
+        } else loadArtworkInto(artwork,imageUrl.trim(),512);
     }
 
     private void renderStations() {
@@ -540,7 +606,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams itemLp=lp(-1,78); itemLp.bottomMargin=dp(8); stationList.addView(item,itemLp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.setBackground(shape(Color.rgb(42,53,69),12)); thumb.setClipToOutline(true); item.addView(thumb,lp(58,58));
-            if(!s.image.isEmpty() && isValidHttpUrl(s.image)) Glide.with(this).load(s.image).override(dp(160),dp(160)).centerCrop().placeholder(R.drawable.ic_radio_station).into(thumb);
+            if(!s.image.isEmpty() && isValidHttpUrl(s.image)) loadArtworkInto(thumb,s.image,160);
             else thumb.setImageResource(R.drawable.ic_radio_station);
             LinearLayout info=vertical(); info.setGravity(Gravity.CENTER_VERTICAL); info.setPadding(dp(12),0,dp(6),0);
             item.addView(info,new LinearLayout.LayoutParams(0,-1,1));
@@ -557,10 +623,14 @@ public class MainActivity extends Activity {
             if(w==0) playStation(i); else if(w==1) showStationDialog(stations.get(i),i);
             else new AlertDialog.Builder(this).setMessage("Удалить станцию?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(x,y)->{
                 String removedUrl=stations.get(i).url;
-                if(currentIndex==i) stopPlayback(); else if(currentIndex>i) currentIndex--;
+                boolean removedCurrent=currentIndex==i;
                 removeStationHistory(removedUrl); stations.remove(i); saveStations();
-                if(player!=null && currentIndex>=0 && currentIndex<stations.size() && player.getCurrentMediaItem()!=null) playStationNow(currentIndex);
-                else renderStations();
+                if(removedCurrent) stopPlayback();
+                else {
+                    if(currentIndex>i) currentIndex--;
+                    synchronizePlayerPlaylist();
+                    renderStations();
+                }
             }).show();
         }).show();
     }
@@ -594,12 +664,17 @@ public class MainActivity extends Activity {
                 else if(editIndex<0) stations.add(station);
                 saveStations();
                 if(editIndex>=0 && editIndex==currentIndex && player!=null) playStationNow(editIndex);
-                else renderStations();
+                else { synchronizePlayerPlaylist(); renderStations(); }
                 dialog.dismiss();
             };
-            if(u.regionMatches(true,0,"http://",0,7)) {
+            boolean insecureStream=u.regionMatches(true,0,"http://",0,7);
+            boolean insecureArtwork=im.regionMatches(true,0,"http://",0,7);
+            if(insecureStream || insecureArtwork) {
+                String warning="HTTP не шифрует передачу данных. HTTPS предпочтительнее.";
+                if(insecureStream) warning+=" Поток будет передаваться без шифрования.";
+                if(insecureArtwork) warning+=" Обложка также будет загружаться по HTTP.";
                 new AlertDialog.Builder(this).setTitle("Незащищённое HTTP-соединение")
-                    .setMessage("HTTP не шифрует поток и может раскрывать сетевые данные. Если станция поддерживает HTTPS, используй его. Сохранить HTTP-адрес?")
+                    .setMessage(warning+" Сохранить адреса?")
                     .setNegativeButton("Назад",null).setPositiveButton("Сохранить HTTP",(d,w)->save.run()).show();
             } else save.run();
         });
@@ -675,6 +750,37 @@ public class MainActivity extends Activity {
         }
     }
 
+    private MediaItem mediaItemFor(Station station) {
+        return new MediaItem.Builder().setUri(Uri.parse(station.url))
+            .setMediaMetadata(new MediaMetadata.Builder().setTitle(station.name).build()).build();
+    }
+
+    // Mutate the existing queue in place. moveMediaItem preserves the active stream and its position.
+    private void synchronizePlayerPlaylist() {
+        if(player==null) return;
+        for(int i=0;i<stations.size();i++) {
+            MediaItem wanted=mediaItemFor(stations.get(i));
+            String wantedUrl=stations.get(i).url;
+            if(i<player.getMediaItemCount() && player.getMediaItemAt(i).localConfiguration!=null &&
+                wantedUrl.equals(player.getMediaItemAt(i).localConfiguration.uri.toString())) {
+                if(i!=player.getCurrentMediaItemIndex() &&
+                    !stations.get(i).name.contentEquals(String.valueOf(player.getMediaItemAt(i).mediaMetadata.title)))
+                    player.replaceMediaItem(i,wanted);
+                continue;
+            }
+            int found=-1;
+            for(int j=i+1;j<player.getMediaItemCount();j++) {
+                MediaItem candidate=player.getMediaItemAt(j);
+                if(candidate.localConfiguration!=null && wantedUrl.equals(candidate.localConfiguration.uri.toString())) { found=j; break; }
+            }
+            if(found>=0) player.moveMediaItem(found,i);
+            else if(i<player.getMediaItemCount()) player.replaceMediaItem(i,wanted);
+            else player.addMediaItem(wanted);
+        }
+        while(player.getMediaItemCount()>stations.size()) player.removeMediaItem(player.getMediaItemCount()-1);
+        player.setRepeatMode(Player.REPEAT_MODE_ALL);
+    }
+
     private void playStationNow(int i) {
         if (i < 0 || i >= stations.size()) return;
         currentIndex=i; currentArtist=""; currentTrack="";
@@ -685,14 +791,8 @@ public class MainActivity extends Activity {
         logEvent("Запрос запуска станции: "+s.name);
         showArtwork(s.image);
 
-        // Publish the complete station list to MediaSession. Android's system media
-        // controls only expose previous/next when the session has adjacent media items.
         ArrayList<MediaItem> playlist = new ArrayList<>();
-        for (Station station : stations) {
-            playlist.add(new MediaItem.Builder().setUri(Uri.parse(station.url))
-                .setMediaMetadata(new MediaMetadata.Builder().setTitle(station.name).build())
-                .build());
-        }
+        for (Station station : stations) playlist.add(mediaItemFor(station));
         player.setRepeatMode(Player.REPEAT_MODE_ALL);
         player.setMediaItems(playlist, i, C.TIME_UNSET);
         player.prepare();
@@ -748,7 +848,8 @@ public class MainActivity extends Activity {
     }
     private void stopPlayback() {
         logEvent("Воспроизведение остановлено");
-        if(player!=null) player.stop();
+        if(playbackService!=null) playbackService.stopPlaybackAndClear();
+        else if(player!=null) { player.stop(); player.clearMediaItems(); }
         getSharedPreferences("radio",0).edit().remove("last_station_url").apply();
         currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
         status.setText("ГОТОВО К ВОСПРОИЗВЕДЕНИЮ"); showArtwork(null);
@@ -778,6 +879,7 @@ public class MainActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         if(player!=null) player.removeListener(playerListener);
         unbindPlaybackService();
+        artworkExecutor.shutdownNow();
         super.onDestroy();
     }
 }
