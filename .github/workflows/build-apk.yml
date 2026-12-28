@@ -34,7 +34,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | \"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager\" --licenses >/dev/null
-          \"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager\" \"platforms;android-35\" \"build-tools;35.0.0\"
+          \"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager\" \"platforms;android-36\" \"build-tools;36.0.0\"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload debug APK
@@ -64,7 +64,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           yes | \"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager\" --licenses >/dev/null
-          \"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager\" \"platforms;android-35\" \"build-tools;35.0.0\"
+          \"${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager\" \"platforms;android-36\" \"build-tools;36.0.0\"
       - name: Decode release keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
