@@ -157,7 +157,7 @@ public class MainActivity extends Activity {
         diagnosticLogs.clear();
         String saved=getSharedPreferences("radio",0).getString("diagnostic_logs","");
         if(saved==null || saved.isEmpty()) return;
-        for(String line:saved.split("\\n")) {
+        for(String line:saved.split("\n")) {
             if(!line.isEmpty()) diagnosticLogs.addLast(line);
             while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
         }
@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
         diagnosticLogs.addLast(stamp+"  "+message);
         while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
         StringBuilder saved=new StringBuilder();
-        for(String line:diagnosticLogs) { if(saved.length()>0) saved.append('\\n'); saved.append(line); }
+        for(String line:diagnosticLogs) { if(saved.length()>0) saved.append('\n'); saved.append(line); }
         getSharedPreferences("radio",0).edit().putString("diagnostic_logs",saved.toString()).apply();
         refreshLogsView();
     }
@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
 
     private String getDiagnosticLogText() {
         StringBuilder out=new StringBuilder();
-        for(String line:diagnosticLogs) { if(out.length()>0) out.append('\\n'); out.append(line); }
+        for(String line:diagnosticLogs) { if(out.length()>0) out.append('\n'); out.append(line); }
         return out.length()==0 ? "Журнал пуст." : out.toString();
     }
 
