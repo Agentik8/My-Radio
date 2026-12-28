@@ -102,16 +102,34 @@ public class MainActivity extends Activity {
         restoreLastStationSelection();
         renderStations();
         // Reconnect to an existing service without starting audio.
-        serviceBindingRequested=bindService(new Intent(this,RadioPlaybackService.class),playbackConnection,Context.BIND_AUTO_CREATE);
+
+    }
+
+    private void bindPlaybackService() {
+        if (serviceBindingRequested || activityDestroyed) return;
+        serviceBindingRequested=bindService(new Intent(this,RadioPlaybackService.class),
+            playbackConnection,Context.BIND_AUTO_CREATE);
+    }
+
+    private void unbindPlaybackService() {
+        if (!serviceBindingRequested) return;
+        try { unbindService(playbackConnection); } catch(IllegalArgumentException ignored) {}
+        serviceBindingRequested=false;
+        serviceBound=false;
+        if (player!=null) player.removeListener(playerListener);
+        playbackService=null;
+        player=null;
     }
 
     @Override protected void onStart() {
         super.onStart();
+        bindPlaybackService();
         if (!activityDestroyed) { handler.removeCallbacks(ticker); handler.post(ticker); }
     }
 
     @Override protected void onStop() {
         handler.removeCallbacks(ticker);
+        unbindPlaybackService();
         super.onStop();
     }
 
@@ -640,11 +658,7 @@ public class MainActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         metadataExecutor.shutdownNow();
         if(player!=null) player.removeListener(playerListener);
-        if(serviceBindingRequested) {
-            try { unbindService(playbackConnection); } catch(IllegalArgumentException ignored) {}
-            serviceBindingRequested=false; serviceBound=false;
-        }
-        playbackService=null; player=null;
+        unbindPlaybackService();
         super.onDestroy();
     }
 }
