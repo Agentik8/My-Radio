@@ -477,10 +477,12 @@ public class MainActivity extends Activity {
 
     private void playStation(int i) {
         if(i<0 || i>=stations.size()) return;
+        // A bound-only service is not enough for reliable background playback.
+        // Promote it to a started foreground service whenever playback is requested.
+        Intent serviceIntent=new Intent(this,RadioPlaybackService.class);
+        if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent); else startService(serviceIntent);
         if(player==null) {
             pendingStationIndex=i;
-            Intent serviceIntent=new Intent(this,RadioPlaybackService.class);
-            if(Build.VERSION.SDK_INT>=26) startForegroundService(serviceIntent); else startService(serviceIntent);
             if(!serviceBound) bindService(serviceIntent,playbackConnection,Context.BIND_AUTO_CREATE);
             return;
         }
