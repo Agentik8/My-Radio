@@ -82,7 +82,6 @@ public class MainActivity extends Activity {
     private int currentIndex=-1;
     private boolean userSeeking=false;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ExecutorService metadataExecutor = Executors.newSingleThreadExecutor();
     private final Timeline.Window timelineWindow = new Timeline.Window();
     private float swipeStartX, swipeStartY;
 
@@ -606,55 +605,6 @@ public class MainActivity extends Activity {
         try { Uri uri=Uri.parse(value); String host=uri.getHost(); if(host==null) return "адрес скрыт"; String port=uri.getPort()==-1?"":":"+uri.getPort(); return uri.getScheme()+"://"+host+port+"/…"; } catch(Exception e) { return "адрес скрыт"; }
     }
     private EditText field(String hint) { EditText e=new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setHint(hint); return e; }
-    // Reads common Icecast/Shoutcast station-name headers without consuming the audio stream.
-    private String detectStationName(String streamUrl) {
-        HttpURLConnection connection=null;
-        try {
-            URL url=new URL(streamUrl);
-            connection=(HttpURLConnection)url.openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(4500);
-            connection.setReadTimeout(4500);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("Icy-MetaData","1");
-            connection.setRequestProperty("User-Agent","MyRadio/1.0");
-            connection.connect();
-            String[] headers={"icy-name","x-audiocast-name","ice-name","icy-description"};
-            for(String header:headers) {
-                String value=connection.getHeaderField(header);
-                if(value!=null && !value.trim().isEmpty()) return cleanStationName(value);
-            }
-            String contentType=connection.getContentType();
-            String path=url.getPath()==null ? "" : url.getPath().toLowerCase(Locale.ROOT);
-            if((contentType!=null && (contentType.contains("mpegurl") || contentType.contains("scpls") || contentType.contains("text/plain"))) ||
-                path.endsWith(".m3u") || path.endsWith(".m3u8") || path.endsWith(".pls")) {
-                try (InputStream in=connection.getInputStream();
-                     ByteArrayOutputStream bytes=new ByteArrayOutputStream()) {
-                    byte[] buffer=new byte[1024]; int total=0, read;
-                    while(total<8192 && (read=in.read(buffer,0,Math.min(buffer.length,8192-total)))>0) {
-                        bytes.write(buffer,0,read); total+=read;
-                        String parsed=parsePlaylistName(bytes.toString("UTF-8"));
-                        if(parsed!=null) return parsed;
-                    }
-                }
-            }
-        } catch(Exception ignored) {
-        } finally { if(connection!=null) connection.disconnect(); }
-        return null;
-    }
-    private String parsePlaylistName(String body) {
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?im)^#EXTINF:[^,]*,\\s*(.+?)\\s*$").matcher(body);
-        if(m.find()) return cleanStationName(m.group(1));
-        m=java.util.regex.Pattern.compile("(?im)^Title\\d+\\s*=\\s*(.+?)\\s*$").matcher(body);
-        if(m.find()) return cleanStationName(m.group(1));
-        return null;
-    }
-    private String cleanStationName(String value) {
-        if(value==null) return null;
-        String cleaned=value.replaceAll("[\\r\\n\\t]"," ").replaceAll("\\s+"," ").trim();
-        if(cleaned.length()>80) cleaned=cleaned.substring(0,80).trim();
-        return cleaned.isEmpty() ? null : cleaned;
-    }
     private String stationNameFromUrl(String value) {
         try {
             String host=Uri.parse(value).getHost();
@@ -819,7 +769,6 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         activityDestroyed=true;
         handler.removeCallbacksAndMessages(null);
-        metadataExecutor.shutdownNow();
         if(player!=null) player.removeListener(playerListener);
         unbindPlaybackService();
         super.onDestroy();
