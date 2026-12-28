@@ -169,6 +169,8 @@ public class MainActivity extends Activity {
     private void logEvent(String message) {
         if(!loggingEnabled) return;
         String stamp=new java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date());
+        if(message==null) return;
+        if(message.length()>180) message=message.substring(0,180);
         diagnosticLogs.addLast(stamp+"  "+message);
         while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
         StringBuilder saved=new StringBuilder();
@@ -430,13 +432,20 @@ public class MainActivity extends Activity {
     }
 
     private String historyKey() {
-        return currentIndex>=0 && currentIndex<stations.size()?stations.get(currentIndex).url:"";
+        if(currentIndex<0 || currentIndex>=stations.size()) return "";
+        try {
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(stations.get(currentIndex).url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder key=new StringBuilder("sha256:");
+            for(byte b:digest) key.append(String.format(Locale.ROOT,"%02x",b&0xff));
+            return key.toString();
+        } catch(Exception e) { return ""; }
     }
 
     private JSONArray getHistory() {
         try {
             JSONObject all=new JSONObject(getSharedPreferences("radio",0).getString("track_history","{}"));
             JSONArray a=all.optJSONArray(historyKey());
+            if(a==null && currentIndex>=0 && currentIndex<stations.size()) a=all.optJSONArray(stations.get(currentIndex).url);
             return a==null?new JSONArray():a;
         } catch(Exception e) { return new JSONArray(); }
     }
@@ -448,6 +457,8 @@ public class MainActivity extends Activity {
             SharedPreferences prefs=getSharedPreferences("radio",0);
             JSONObject all=new JSONObject(prefs.getString("track_history","{}"));
             JSONArray old=all.optJSONArray(key);
+            String legacyKey=stations.get(currentIndex).url;
+            if(old==null) old=all.optJSONArray(legacyKey);
             JSONArray next=new JSONArray();
             if(old!=null && old.length()>0 && title.equals(old.optString(0))) return;
             next.put(title);
@@ -455,7 +466,9 @@ public class MainActivity extends Activity {
                 String item=old.optString(i);
                 if(!item.equals(title)) next.put(item);
             }
+            all.remove(legacyKey);
             all.put(key,next);
+            if(all.length()>100) { java.util.Iterator<String> keys=all.keys(); while(all.length()>100 && keys.hasNext()) { keys.next(); keys.remove(); } }
             prefs.edit().putString("track_history",all.toString()).apply();
         } catch(Exception ignored) {}
     }
@@ -502,8 +515,8 @@ public class MainActivity extends Activity {
         if (imageUrl == null || imageUrl.trim().isEmpty()) {
             artwork.setImageResource(R.drawable.ic_radio_station);
         } else {
-            Glide.with(this).load(imageUrl).centerCrop()
-                .placeholder(R.drawable.ic_radio_station).into(artwork);
+            if(!isValidHttpUrl(imageUrl.trim())) { artwork.setImageResource(R.drawable.ic_radio_station); return; }
+            Glide.with(this).load(imageUrl.trim()).override(dp(512),dp(512)).centerCrop().placeholder(R.drawable.ic_radio_station).into(artwork);
         }
     }
 
@@ -521,12 +534,12 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams itemLp=lp(-1,78); itemLp.bottomMargin=dp(8); stationList.addView(item,itemLp);
             ImageView thumb=new ImageView(this); thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumb.setBackground(shape(Color.rgb(42,53,69),12)); thumb.setClipToOutline(true); item.addView(thumb,lp(58,58));
-            if(!s.image.isEmpty()) Glide.with(this).load(s.image).centerCrop().placeholder(R.drawable.ic_radio_station).into(thumb);
+            if(!s.image.isEmpty() && isValidHttpUrl(s.image)) Glide.with(this).load(s.image).override(dp(160),dp(160)).centerCrop().placeholder(R.drawable.ic_radio_station).into(thumb);
             else thumb.setImageResource(R.drawable.ic_radio_station);
             LinearLayout info=vertical(); info.setGravity(Gravity.CENTER_VERTICAL); info.setPadding(dp(12),0,dp(6),0);
             item.addView(info,new LinearLayout.LayoutParams(0,-1,1));
             TextView n=text(s.name,14,Color.rgb(239,243,249)); n.setTypeface(null,Typeface.BOLD); info.addView(n);
-            TextView u=text(s.url,10,Color.rgb(135,148,167)); u.setMaxLines(1); u.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(u);
+            TextView u=text(redactUrl(s.url),10,Color.rgb(135,148,167)); u.setMaxLines(1); u.setEllipsize(android.text.TextUtils.TruncateAt.END); info.addView(u);
             TextView more=text("⋮",23,Color.rgb(171,184,201)); more.setGravity(Gravity.CENTER); item.addView(more,lp(32,54));
             more.setOnClickListener(v -> stationMenu(index));
             item.setOnClickListener(v -> playStation(index));
