@@ -502,16 +502,15 @@ public class MainActivity extends Activity {
             String path=url.getPath()==null ? "" : url.getPath().toLowerCase(Locale.ROOT);
             if((contentType!=null && (contentType.contains("mpegurl") || contentType.contains("scpls") || contentType.contains("text/plain"))) ||
                 path.endsWith(".m3u") || path.endsWith(".m3u8") || path.endsWith(".pls")) {
-                InputStream in=connection.getInputStream();
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                byte[] buffer=new byte[1024]; int total=0, read;
-                while(total<8192 && (read=in.read(buffer,0,Math.min(buffer.length,8192-total)))>0) {
-                    bytes.write(buffer,0,read); total+=read;
-                    String body=bytes.toString("UTF-8");
-                    String parsed=parsePlaylistName(body);
-                    if(parsed!=null) { in.close(); return parsed; }
+                try (InputStream in=connection.getInputStream();
+                     ByteArrayOutputStream bytes=new ByteArrayOutputStream()) {
+                    byte[] buffer=new byte[1024]; int total=0, read;
+                    while(total<8192 && (read=in.read(buffer,0,Math.min(buffer.length,8192-total)))>0) {
+                        bytes.write(buffer,0,read); total+=read;
+                        String parsed=parsePlaylistName(bytes.toString("UTF-8"));
+                        if(parsed!=null) return parsed;
+                    }
                 }
-                in.close();
             }
         } catch(Exception ignored) {
         } finally { if(connection!=null) connection.disconnect(); }
