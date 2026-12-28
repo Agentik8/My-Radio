@@ -46,8 +46,8 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: ncipollo/release-action@v1
         with:
-          tag: v1.7
-          name: My Radio 1.7
+          tag: v1.8
+          name: My Radio 1.8
           commit: ${{ github.sha }}
           artifacts: app/build/outputs/apk/debug/app-debug.apk
           generateReleaseNotes: true
