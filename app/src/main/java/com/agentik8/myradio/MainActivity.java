@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             playbackService=((RadioPlaybackService.LocalBinder)binder).getService();
             player=playbackService.getPlayer();
+            logEvent("Подключение к службе воспроизведения установлено");
             player.addListener(playerListener);
             serviceBound=true;
             if(pendingStationIndex>=0) { int index=pendingStationIndex; pendingStationIndex=-1; playStationNow(index); }
@@ -59,6 +60,7 @@ public class MainActivity extends Activity {
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             if (player != null) player.removeListener(playerListener);
+            logEvent("Соединение со службой воспроизведения потеряно");
             serviceBound=false; playbackService=null; player=null;
         }
     };
@@ -69,6 +71,11 @@ public class MainActivity extends Activity {
     private String currentArtist="", currentTrack="";
     private TextView playButton;
     private SeekBar seekBar;
+    private TextView logsTextView;
+    private AlertDialog logsDialog;
+    private final ArrayDeque<String> diagnosticLogs = new ArrayDeque<>();
+    private boolean loggingEnabled = true;
+    private static final int MAX_LOG_LINES = 300;
     private int currentIndex=-1;
     private boolean userSeeking=false;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -77,12 +84,19 @@ public class MainActivity extends Activity {
     private float swipeStartX, swipeStartY;
 
     private final Player.Listener playerListener = new Player.Listener() {
-        @Override public void onPlaybackStateChanged(int state) { updatePlayerUi(); }
-        @Override public void onIsPlayingChanged(boolean isPlaying) { updatePlayerUi(); }
+        @Override public void onPlaybackStateChanged(int state) {
+            logEvent("Состояние плеера: " + playbackStateName(state));
+            updatePlayerUi();
+        }
+        @Override public void onIsPlayingChanged(boolean isPlaying) {
+            logEvent(isPlaying ? "Воспроизведение началось" : "Воспроизведение приостановлено");
+            updatePlayerUi();
+        }
         @Override public void onTimelineChanged(Timeline timeline, int reason) { syncCurrentStationFromPlayer(); updatePlayerUi(); }
         @Override public void onMediaItemTransition(MediaItem item, int reason) { syncCurrentStationFromPlayer(); updatePlayerUi(); }
         @Override public void onMetadata(Metadata metadata) { handleMetadata(metadata); }
         @Override public void onPlayerError(PlaybackException error) {
+            logEvent("Ошибка потока: " + error.getErrorCodeName() + " (" + error.errorCode + ")");
             status.setText("Не удалось воспроизвести поток");
             Toast.makeText(MainActivity.this, error.getMessage()==null ? "Ошибка аудиопотока" : error.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -97,6 +111,10 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7102);
         }
+        android.content.SharedPreferences prefs=getSharedPreferences("radio",0);
+        loggingEnabled=prefs.getBoolean("diagnostic_logging_enabled",true);
+        loadDiagnosticLogs();
+        logEvent("Приложение запущено");
         loadStations();
         buildUi();
         restoreLastStationSelection();
@@ -134,6 +152,95 @@ public class MainActivity extends Activity {
     }
 
     private int dp(float v) { return (int)(v*getResources().getDisplayMetrics().density); }
+
+    private void loadDiagnosticLogs() {
+        diagnosticLogs.clear();
+        String saved=getSharedPreferences("radio",0).getString("diagnostic_logs","");
+        if(saved==null || saved.isEmpty()) return;
+        for(String line:saved.split("\\n")) {
+            if(!line.isEmpty()) diagnosticLogs.addLast(line);
+            while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
+        }
+    }
+
+    private void logEvent(String message) {
+        if(!loggingEnabled) return;
+        String stamp=new java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date());
+        diagnosticLogs.addLast(stamp+"  "+message);
+        while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
+        StringBuilder saved=new StringBuilder();
+        for(String line:diagnosticLogs) { if(saved.length()>0) saved.append('\\n'); saved.append(line); }
+        getSharedPreferences("radio",0).edit().putString("diagnostic_logs",saved.toString()).apply();
+        refreshLogsView();
+    }
+
+    private String playbackStateName(int state) {
+        switch(state) {
+            case Player.STATE_IDLE: return "IDLE";
+            case Player.STATE_BUFFERING: return "BUFFERING";
+            case Player.STATE_READY: return "READY";
+            case Player.STATE_ENDED: return "ENDED";
+            default: return "UNKNOWN("+state+")";
+        }
+    }
+
+    private String getDiagnosticLogText() {
+        StringBuilder out=new StringBuilder();
+        for(String line:diagnosticLogs) { if(out.length()>0) out.append('\\n'); out.append(line); }
+        return out.length()==0 ? "Журнал пуст." : out.toString();
+    }
+
+    private void refreshLogsView() {
+        if(logsTextView!=null) logsTextView.setText(getDiagnosticLogText());
+    }
+
+    private void showLogsDialog() {
+        LinearLayout content=vertical();
+        content.setPadding(dp(18),dp(8),dp(18),dp(8));
+        Switch loggingSwitch=new Switch(this);
+        loggingSwitch.setText("Ведение журнала");
+        loggingSwitch.setTextColor(Color.rgb(238,242,248));
+        loggingSwitch.setChecked(loggingEnabled);
+        content.addView(loggingSwitch,lp(-1,48));
+        loggingSwitch.setOnCheckedChangeListener((button,enabled) -> {
+            loggingEnabled=enabled;
+            getSharedPreferences("radio",0).edit().putBoolean("diagnostic_logging_enabled",enabled).apply();
+            if(enabled) logEvent("Ведение журнала включено");
+            else refreshLogsView();
+        });
+        ScrollView logScroll=new ScrollView(this);
+        logScroll.setBackground(shape(Color.rgb(16,21,30),12));
+        logsTextView=text(getDiagnosticLogText(),11,Color.rgb(190,201,216));
+        logsTextView.setTextIsSelectable(true);
+        logsTextView.setTypeface(Typeface.MONOSPACE);
+        logsTextView.setPadding(dp(12),dp(10),dp(12),dp(10));
+        logScroll.addView(logsTextView);
+        content.addView(logScroll,lp(-1,260));
+        LinearLayout buttons=new LinearLayout(this);
+        buttons.setGravity(Gravity.CENTER);
+        buttons.setPadding(0,dp(12),0,0);
+        TextView clear=action("ОЧИСТИТЬ",Color.rgb(49,54,67),Color.WHITE);
+        TextView copy=action("КОПИРОВАТЬ",Color.rgb(28,57,59),Color.rgb(89,225,196));
+        LinearLayout.LayoutParams buttonLp=new LinearLayout.LayoutParams(0,dp(42),1);
+        buttonLp.rightMargin=dp(8); buttons.addView(clear,buttonLp);
+        buttons.addView(copy,new LinearLayout.LayoutParams(0,dp(42),1));
+        content.addView(buttons);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Диагностический журнал")
+            .setView(content).setNegativeButton("ЗАКРЫТЬ",null).create();
+        clear.setOnClickListener(v -> {
+            diagnosticLogs.clear();
+            getSharedPreferences("radio",0).edit().remove("diagnostic_logs").apply();
+            refreshLogsView();
+        });
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(ClipData.newPlainText("My Radio — журнал",getDiagnosticLogText()));
+            Toast.makeText(this,"Журнал скопирован",Toast.LENGTH_SHORT).show();
+        });
+        logsDialog=dialog;
+        dialog.setOnDismissListener(d -> { logsTextView=null; logsDialog=null; });
+        dialog.show();
+    }
     private TextView text(String s, int size, int color) {
         TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color); return t;
     }
@@ -172,6 +279,11 @@ public class MainActivity extends Activity {
         TextView brand=text("RADIO",25,Color.rgb(241,245,250)); brand.setTypeface(null,Typeface.BOLD);
         TextView dot=text("  ●",12,Color.rgb(53,208,176)); dot.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(brand); header.addView(dot);
+        View headerSpacer=new View(this);
+        header.addView(headerSpacer,new LinearLayout.LayoutParams(0,1,1));
+        TextView logsButton=action("ЛОГИ",Color.rgb(28,57,59),Color.rgb(89,225,196));
+        header.addView(logsButton,lp(-2,36));
+        logsButton.setOnClickListener(v -> showLogsDialog());
         root.addView(header);
         TextView subtitle=text("ТВОЯ МУЗЫКА. ТВОИ СТАНЦИИ.",10,Color.rgb(132,145,164));
         subtitle.setLetterSpacing(0.12f); LinearLayout.LayoutParams subLp=lp(-1,34); subLp.bottomMargin=dp(16); root.addView(subtitle,subLp);
@@ -611,6 +723,7 @@ public class MainActivity extends Activity {
         Station s=stations.get(i); nowTitle.setText(s.name);
         trackLine.setText("Ожидание метаданных трека…"); trackLine.setTextColor(Color.rgb(190,201,216)); renderTrackHistory();
         status.setText("ПОДКЛЮЧЕНИЕ…");
+        logEvent("Запрос запуска станции: "+s.name);
         showArtwork(s.image);
 
         // Publish the complete station list to MediaSession. Android's system media
@@ -663,16 +776,19 @@ public class MainActivity extends Activity {
         // Toggle the requested state, not the audible state: while buffering,
         // isPlaying() is false even though playback has already been requested.
         if(player.getPlayWhenReady()) {
+            logEvent("Нажата пауза");
             player.pause();
         } else {
             if(player.getPlaybackState()==Player.STATE_IDLE || player.getPlaybackState()==Player.STATE_ENDED) {
                 player.prepare();
             }
+            logEvent("Нажат запуск воспроизведения");
             player.play();
         }
         updatePlayerUi();
     }
     private void stopPlayback() {
+        logEvent("Воспроизведение остановлено");
         if(player!=null) player.stop();
         getSharedPreferences("radio",0).edit().remove("last_station_url").apply();
         currentIndex=-1; currentArtist=""; currentTrack=""; trackLine.setText("Исполнитель и название появятся из метаданных эфира"); renderTrackHistory(); nowTitle.setText("Выбери радиостанцию");
