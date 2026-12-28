@@ -159,6 +159,7 @@ public class MainActivity extends Activity {
         diagnosticLogs.clear();
         String saved=getSharedPreferences("radio",0).getString("diagnostic_logs","");
         if(saved==null || saved.isEmpty()) return;
+        if(saved.length()>65536) saved=saved.substring(saved.length()-65536);
         for(String line:saved.split("\n")) {
             if(!line.isEmpty()) diagnosticLogs.addLast(line);
             while(diagnosticLogs.size()>MAX_LOG_LINES) diagnosticLogs.removeFirst();
@@ -405,6 +406,8 @@ public class MainActivity extends Activity {
     }
 
     private void updateNowPlaying(String rawTitle) {
+        if(rawTitle==null || rawTitle.trim().isEmpty()) return;
+        if(rawTitle.length()>160) rawTitle=rawTitle.substring(0,160);
         String artist="", track=rawTitle;
         int split=rawTitle.indexOf(" - ");
         int delimiterLength=3;
@@ -442,7 +445,9 @@ public class MainActivity extends Activity {
 
     private JSONArray getHistory() {
         try {
-            JSONObject all=new JSONObject(getSharedPreferences("radio",0).getString("track_history","{}"));
+            String raw=getSharedPreferences("radio",0).getString("track_history","{}");
+            if(raw.length()>262144) raw=raw.substring(raw.length()-262144);
+            JSONObject all=new JSONObject(raw);
             JSONArray a=all.optJSONArray(historyKey());
             if(a==null && currentIndex>=0 && currentIndex<stations.size()) a=all.optJSONArray(stations.get(currentIndex).url);
             return a==null?new JSONArray():a;
@@ -454,7 +459,9 @@ public class MainActivity extends Activity {
         if(key.isEmpty()) return;
         try {
             SharedPreferences prefs=getSharedPreferences("radio",0);
-            JSONObject all=new JSONObject(prefs.getString("track_history","{}"));
+            String raw=prefs.getString("track_history","{}");
+            if(raw.length()>262144) raw=raw.substring(raw.length()-262144);
+            JSONObject all=new JSONObject(raw);
             JSONArray old=all.optJSONArray(key);
             String legacyKey=stations.get(currentIndex).url;
             if(old==null) old=all.optJSONArray(legacyKey);
