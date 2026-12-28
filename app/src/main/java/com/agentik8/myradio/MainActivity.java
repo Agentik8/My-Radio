@@ -541,67 +541,42 @@ public class MainActivity extends Activity {
 
     private void showStationDialog(Station old,int editIndex) {
         LinearLayout form=vertical(); form.setPadding(dp(18),dp(8),dp(18),0);
-        EditText name=field("Название (определится автоматически)"), url=field("Ссылка на поток (https://...)"), image=field("URL обложки (необязательно)");
+        EditText name=field("Название (определится автоматически)");
+        EditText url=field("Ссылка на поток (https://...)");
+        EditText image=field("URL обложки (необязательно)");
+        url.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_URL_LENGTH)});
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_STATION_NAME_LENGTH)});
+        image.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(MAX_URL_LENGTH)});
         form.addView(url,lp(-1,52)); form.addView(name,lp(-1,52)); form.addView(image,lp(-1,52));
         if(old!=null){name.setText(old.name);url.setText(old.url);image.setText(old.image);}
-        final String[] lastAutoName = { old==null ? "" : old.name };
-        final Runnable[] pendingLookup = {null};
-        final Future<?>[] lookupFuture = {null};
-        AlertDialog dialog=new AlertDialog.Builder(this)
-            .setTitle(old==null?"Добавить станцию":"Изменить станцию")
-            .setView(form)
-            .setNegativeButton("Отмена",null)
-            .setPositiveButton("Сохранить",(d,w)->{
-                String n=name.getText().toString().trim(), u=url.getText().toString().trim(), im=image.getText().toString().trim();
-                Uri parsed=Uri.parse(u);
-                if(!(u.startsWith("http://")||u.startsWith("https://")) || parsed.getHost()==null) {
-                    Toast.makeText(this,"Укажи корректную HTTP(S)-ссылку на поток",Toast.LENGTH_LONG).show(); return;
-                }
-                if(n.isEmpty()) n=stationNameFromUrl(u);
-                Station s=new Station(n,u,im);
-                if(editIndex>=0 && editIndex<stations.size()) stations.set(editIndex,s);
-                else if(editIndex<0) stations.add(s);
-                saveStations(); renderStations();
-            }).create();
-
-        TextWatcher watcher=new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
-            @Override public void onTextChanged(CharSequence s,int start,int before,int count) {
-                if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
-                if(lookupFuture[0]!=null) lookupFuture[0].cancel(true);
-                String streamUrl=s.toString().trim();
-                if(!(streamUrl.startsWith("http://")||streamUrl.startsWith("https://"))) return;
-                pendingLookup[0]=() -> {
-                    if(activityDestroyed || !dialog.isShowing()) return;
-                    lookupFuture[0]=metadataExecutor.submit(() -> {
-                        String detected=detectStationName(streamUrl);
-                        if(detected==null || detected.trim().isEmpty()) detected=stationNameFromUrl(streamUrl);
-                        final String result=detected;
-                        if(Thread.currentThread().isInterrupted()) return;
-                        handler.post(() -> {
-                            if(activityDestroyed || isFinishing() || !dialog.isShowing() ||
-                                !url.getText().toString().trim().equals(streamUrl)) return;
-                            String current=name.getText().toString().trim();
-                            if(current.isEmpty() || current.equals(lastAutoName[0])) {
-                                name.setText(result);
-                                lastAutoName[0]=result;
-                            }
-                        });
-                    });
-                };
-                handler.postDelayed(pendingLookup[0],700);
-            }
-            @Override public void afterTextChanged(Editable s) {}
-        };
-        url.addTextChangedListener(watcher);
-        dialog.setOnDismissListener(d -> {
-            url.removeTextChangedListener(watcher);
-            if(pendingLookup[0]!=null) handler.removeCallbacks(pendingLookup[0]);
-            if(lookupFuture[0]!=null) lookupFuture[0].cancel(true);
-            pendingLookup[0]=null;
-            lookupFuture[0]=null;
-        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(old==null?"Добавить станцию":"Изменить станцию")
+            .setView(form).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String n=name.getText().toString().trim();
+            String u=url.getText().toString().trim();
+            String im=image.getText().toString().trim();
+            if(!isValidHttpUrl(u)){url.setError("Нужна корректная ссылка HTTP или HTTPS");return;}
+            if(!im.isEmpty() && !isValidHttpUrl(im)){image.setError("Укажи корректный HTTP(S) URL изображения");return;}
+            if(n.isEmpty()) n=stationNameFromUrl(u);
+            if(n.length()>MAX_STATION_NAME_LENGTH){name.setError("Максимум 80 символов");return;}
+            if(editIndex<0 && stations.size()>=MAX_STATIONS){Toast.makeText(this,"Достигнут лимит: 200 станций",Toast.LENGTH_LONG).show();return;}
+            final String stationName=n, streamUrl=u, artworkUrl=im;
+            Runnable save=() -> {
+                Station station=new Station(stationName,streamUrl,artworkUrl);
+                if(editIndex>=0 && editIndex<stations.size()) stations.set(editIndex,station);
+                else if(editIndex<0) stations.add(station);
+                saveStations();
+                if(editIndex>=0 && editIndex==currentIndex && player!=null) playStationNow(editIndex);
+                else renderStations();
+                dialog.dismiss();
+            };
+            if(u.regionMatches(true,0,"http://",0,7)) {
+                new AlertDialog.Builder(this).setTitle("Незащищённое HTTP-соединение")
+                    .setMessage("HTTP не шифрует поток и может раскрывать сетевые данные. Если станция поддерживает HTTPS, используй его. Сохранить HTTP-адрес?")
+                    .setNegativeButton("Назад",null).setPositiveButton("Сохранить HTTP",(d,w)->save.run()).show();
+            } else save.run();
+        });
     }
     private EditText field(String hint) { EditText e=new EditText(this); e.setSingleLine(true); e.setTextSize(14); e.setHint(hint); return e; }
     // Reads common Icecast/Shoutcast station-name headers without consuming the audio stream.
