@@ -550,7 +550,11 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setItems(new String[]{"Воспроизвести","Изменить","Удалить"},(d,w)->{
             if(w==0) playStation(i); else if(w==1) showStationDialog(stations.get(i),i);
             else new AlertDialog.Builder(this).setMessage("Удалить станцию?").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(x,y)->{
-                if(currentIndex==i) stopPlayback(); stations.remove(i); saveStations(); renderStations();
+                String removedUrl=stations.get(i).url;
+                if(currentIndex==i) stopPlayback(); else if(currentIndex>i) currentIndex--;
+                removeStationHistory(removedUrl); stations.remove(i); saveStations();
+                if(player!=null && currentIndex>=0 && currentIndex<stations.size() && player.getCurrentMediaItem()!=null) playStationNow(currentIndex);
+                else renderStations();
             }).show();
         }).show();
     }
