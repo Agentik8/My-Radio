@@ -22,7 +22,7 @@ A lightweight Android radio player for user-supplied HTTP(S) streams.
 - App data backup is disabled. Uninstalling the app or clearing its data removes the locally stored station list and history.
 
 ## Build
-Requires JDK 17, Gradle 8.13, and Android SDK platform/build-tools 35.
+Requires JDK 17, Gradle 9.4.1, and Android SDK platform 37 / build-tools 36.0.0.
 
 Debug build:
 ```sh
