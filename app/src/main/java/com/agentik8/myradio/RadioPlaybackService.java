@@ -72,7 +72,7 @@ public class RadioPlaybackService extends Service {
 
         player.setAudioAttributes(audioAttributes, true);
         player.setHandleAudioBecomingNoisy(true);
-        player.setRepeatMode(Player.REPEAT_MODE_OFF);
+        player.setRepeatMode(Player.REPEAT_MODE_ALL);
         player.setWakeMode(C.WAKE_MODE_NETWORK);
         player.addListener(notificationListener);
 
@@ -165,8 +165,7 @@ public class RadioPlaybackService extends Service {
             }
             int next = current < 0
                 ? (direction > 0 ? 0 : stations.length() - 1)
-                : current + direction;
-            if (next < 0 || next >= stations.length()) return;
+                : (current + direction + stations.length()) % stations.length();
             JSONObject station = stations.getJSONObject(next);
             String url = station.optString("url");
             if (url.isEmpty()) return;
