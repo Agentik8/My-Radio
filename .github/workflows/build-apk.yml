@@ -65,10 +65,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947
-        with:
-          gradle-version: '8.13'
       - name: Set up Android SDK
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
@@ -101,6 +97,7 @@ jobs:
             --title "My Radio 2.0" --generate-notes --verify-tag
 
   dependency-scan:
+    needs: debug
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -111,9 +108,13 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Download generated dependency lockfile
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: my-radio-debug
+          path: ./ci-artifacts
       - name: OSV dependency vulnerability scan
         uses: google/osv-scanner-action/osv-scanner-action@2b64df4bbbe4e55a3a6cab3362485fbfaec5a2f8
         with:
           scan-args: |-
-            --recursive
-            ./
+            --lockfile=ci-artifacts/app/gradle.lockfile
