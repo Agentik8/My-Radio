@@ -41,6 +41,7 @@ public class RadioPlaybackService extends Service {
 
     private final Player.Listener notificationListener = new Player.Listener() {
         @Override public void onIsPlayingChanged(boolean isPlaying) { updateNotification(); }
+        @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) { updateNotification(); }
         @Override public void onMediaItemTransition(MediaItem item, int reason) {
             if (item != null && item.localConfiguration != null) {
                 getSharedPreferences("radio", 0).edit()
@@ -190,7 +191,7 @@ public class RadioPlaybackService extends Service {
     }
 
     private Notification buildNotification() {
-        boolean playing = player != null && player.isPlaying();
+        boolean playing = player != null && player.getPlayWhenReady();
         String station = currentStationName();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
