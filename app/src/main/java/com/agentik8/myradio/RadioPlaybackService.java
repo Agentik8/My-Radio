@@ -70,7 +70,7 @@ public class RadioPlaybackService extends Service {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build();
 
-        player.setAudioAttributes(audioAttributes, true);
+        player.setAudioAttributes(audioAttributes, false);
         player.setHandleAudioBecomingNoisy(true);
         player.setRepeatMode(Player.REPEAT_MODE_ALL);
         player.setWakeMode(C.WAKE_MODE_NETWORK);
@@ -83,7 +83,7 @@ public class RadioPlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_TOGGLE.equals(action)) {
-            if (player.isPlaying()) player.pause();
+            if (player.getPlayWhenReady()) player.pause();
             else if (player.getCurrentMediaItem() != null) player.play();
         } else if (ACTION_PREVIOUS.equals(action)) {
             playAdjacentStation(-1);
@@ -197,7 +197,7 @@ public class RadioPlaybackService extends Service {
             .setContentTitle(station)
             .setContentText(playing ? "Сейчас в эфире" : "Воспроизведение приостановлено")
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(playing)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
